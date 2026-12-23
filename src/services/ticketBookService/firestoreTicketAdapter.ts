@@ -195,7 +195,32 @@ class FirestoreTicketAdapter {
 
     try {
       const userSnap = await getDoc(userRef);
-      if (userSnap.exists()) return;
+      if (userSnap.exists()) {
+        const existingData = userSnap.data();
+        // Chuyển đổi tự động 1 lần cho tài khoản cũ trước khi bỏ ví/mua vé
+        if (!('plan' in existingData)) {
+          await setDoc(userRef, {
+            id: uid,
+            email: trunc(existingData.email || fbUser.email || `${uid}@xosovn.vn`, 160),
+            full_name: trunc(
+              existingData.full_name || fbUser.displayName || 'Thành viên XoSoVN',
+              120
+            ),
+            plan: 'FREE',
+            pro_billing_cycle: 'NONE',
+            notification_draw_reminder: Boolean(existingData.notification_draw_reminder ?? true),
+            notification_ticket_alert: Boolean(existingData.notification_ticket_alert ?? true),
+            notification_jackpot_power_billion: Math.max(
+              30,
+              Math.min(1000, Number(existingData.notification_jackpot_threshold ?? 80))
+            ),
+            notification_jackpot_mega_billion: 25,
+            createdAt: existingData.createdAt || serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return;
+      }
 
       await setDoc(userRef, {
         id: uid,
@@ -355,11 +380,17 @@ class FirestoreTicketAdapter {
   }
 
   async persistMarkNotificationsRead(notis: AppNotification[]) {
+    const validCategories = new Set(['DRAW', 'PRIZE', 'JACKPOT', 'SYSTEM']);
     const unread = notis.filter((n) => !n.read);
     if (unread.length === 0) return;
     const batch = writeBatch(db);
     unread.forEach((n) => {
-      batch.update(doc(db, 'notifications', sanitizeId(n.id)), { read: true });
+      const ref = doc(db, 'notifications', sanitizeId(n.id));
+      if (validCategories.has(n.category)) {
+        batch.update(ref, { read: true });
+      } else {
+        batch.delete(ref);
+      }
     });
     try {
       await batch.commit();

@@ -197,6 +197,13 @@ service cloud.firestore {
             'pro_billing_cycle',
             'updatedAt'
           ])
+          ||
+          // Action 3: Chuyển đổi 1 lần từ hồ sơ cũ sang cấu trúc hồ sơ mới hợp pháp
+          (
+            !('plan' in existing())
+            && incoming().plan == 'FREE'
+            && incoming().pro_billing_cycle == 'NONE'
+          )
         );
 
       allow delete: if false;

@@ -1,0 +1,285 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // 1. GLOBAL DEFAULT-DENY SAFETY NET
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 2. HARDENED PRIMITIVE HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // =========================================================================
+    // 3. VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================================
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'full_name', 'plan', 'pro_billing_cycle',
+          'notification_draw_reminder', 'notification_ticket_alert',
+          'notification_jackpot_power_billion', 'notification_jackpot_mega_billion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'full_name', 'plan', 'pro_billing_cycle',
+          'notification_draw_reminder', 'notification_ticket_alert',
+          'notification_jackpot_power_billion', 'notification_jackpot_mega_billion',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == request.auth.uid
+        && isNonEmptyString(data.email, 160)
+        && isNonEmptyString(data.full_name, 120)
+        && (data.plan == 'FREE' || data.plan == 'PRO')
+        && (data.pro_billing_cycle == 'NONE' || data.pro_billing_cycle == 'MONTHLY' || data.pro_billing_cycle == 'YEARLY')
+        && data.notification_draw_reminder is bool
+        && data.notification_ticket_alert is bool
+        && data.notification_jackpot_power_billion is number
+        && data.notification_jackpot_power_billion >= 30
+        && data.notification_jackpot_power_billion <= 1000
+        && data.notification_jackpot_mega_billion is number
+        && data.notification_jackpot_mega_billion >= 12
+        && data.notification_jackpot_mega_billion <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGameType(gt) {
+      return gt == 'XSKT_MB'
+        || gt == 'XSKT_MT'
+        || gt == 'XSKT_MN'
+        || gt == 'MEGA_645'
+        || gt == 'POWER_655'
+        || gt == 'MAX_3D'
+        || gt == 'MAX_3D_PLUS'
+        || gt == 'MAX_3D_PRO'
+        || gt == 'KENO';
+    }
+
+    function isValidSavedTicket(data) {
+      return data.keys().hasAll([
+          'id', 'user_id', 'game_type', 'station_code', 'station_name',
+          'draw_date', 'numbers_json', 'qty', 'purchase_channel',
+          'has_local_photo', 'note', 'check_status', 'win_amount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'user_id', 'game_type', 'station_code', 'station_name',
+          'draw_date', 'numbers_json', 'qty', 'purchase_channel',
+          'has_local_photo', 'note', 'check_status', 'win_tier',
+          'win_amount', 'tax_amount', 'net_win_amount', 'checked_draw_period',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.user_id)
+        && data.user_id == request.auth.uid
+        && isValidGameType(data.game_type)
+        && isNonEmptyString(data.station_code, 24)
+        && isNonEmptyString(data.station_name, 80)
+        && isNonEmptyString(data.draw_date, 20)
+        && data.numbers_json is list
+        && data.numbers_json.size() >= 1
+        && data.numbers_json.size() <= 20
+        && data.numbers_json[0] is string
+        && data.numbers_json[0].size() >= 1
+        && data.numbers_json[0].size() <= 20
+        && data.qty is int
+        && data.qty >= 1
+        && data.qty <= 100
+        && (data.purchase_channel == 'PAPER' || data.purchase_channel == 'VIETLOTT_SMS')
+        && data.has_local_photo is bool
+        && isBoundedString(data.note, 200)
+        && (data.check_status == 'WAITING' || data.check_status == 'WON' || data.check_status == 'NOT_WON')
+        && (!('win_tier' in data) || isBoundedString(data.win_tier, 160))
+        && data.win_amount is number
+        && data.win_amount >= 0
+        && data.win_amount <= 500000000000
+        && (!('tax_amount' in data) || (data.tax_amount is number && data.tax_amount >= 0))
+        && (!('net_win_amount' in data) || (data.net_win_amount is number && data.net_win_amount >= 0))
+        && (!('checked_draw_period' in data) || isBoundedString(data.checked_draw_period, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id', 'user_id', 'title', 'message', 'category', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'user_id', 'title', 'message', 'category', 'read', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.user_id)
+        && data.user_id == request.auth.uid
+        && isNonEmptyString(data.title, 140)
+        && isNonEmptyString(data.message, 400)
+        && (data.category == 'DRAW' || data.category == 'PRIZE' || data.category == 'JACKPOT' || data.category == 'SYSTEM')
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // 4. COLLECTION MATCH BLOCKS
+    // =========================================================================
+
+    // /users/{userId} - Strictly isolated PII (owner get only, no list)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().id == userId
+        && incoming().plan == 'FREE'
+        && incoming().pro_billing_cycle == 'NONE'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Cập nhật cấu hình cảnh báo & tên hiển thị
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'full_name',
+            'notification_draw_reminder',
+            'notification_ticket_alert',
+            'notification_jackpot_power_billion',
+            'notification_jackpot_mega_billion',
+            'updatedAt'
+          ])
+          ||
+          // Action 2: Chuyển đổi gói thành viên Pro / Miễn phí
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'plan',
+            'pro_billing_cycle',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // /saved_tickets/{ticketId} - Personal physical/SMS ticket tracker
+    match /saved_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && existing().user_id == request.auth.uid;
+      allow list: if isSignedIn() && existing().user_id == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidSavedTicket(incoming())
+        && incoming().id == ticketId
+        && incoming().user_id == request.auth.uid
+        && incoming().check_status == 'WAITING'
+        && incoming().win_amount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidSavedTicket(incoming())
+        && existing().user_id == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().user_id == existing().user_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Chốt kết quả tự động dò thưởng (Terminal State Locking: chỉ từ WAITING -> WON/NOT_WON)
+          (
+            existing().check_status == 'WAITING'
+            && (incoming().check_status == 'WON' || incoming().check_status == 'NOT_WON')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'check_status', 'win_tier', 'win_amount',
+              'tax_amount', 'net_win_amount', 'checked_draw_period', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Cập nhật ghi chú hoặc cờ ảnh đính kèm cục bộ khi vé chưa xổ
+          (
+            existing().check_status == 'WAITING'
+            && incoming().check_status == 'WAITING'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'note', 'has_local_photo', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(ticketId)
+        && existing().user_id == request.auth.uid;
+    }
+
+    // /notifications/{notificationId} - Personal draw/prize/jackpot alerts
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && existing().user_id == request.auth.uid;
+      allow list: if isSignedIn() && existing().user_id == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().user_id == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && existing().user_id == request.auth.uid
+        && existing().read == false
+        && incoming().read == true
+        && incoming().id == existing().id
+        && incoming().user_id == existing().user_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(notificationId)
+        && existing().user_id == request.auth.uid;
+    }
+  }
+}

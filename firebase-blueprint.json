@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Hồ sơ người dùng, gói thành viên Pro và cấu hình cảnh báo Jackpot / lịch mở thưởng.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["FREE", "PRO"] },
+        "pro_billing_cycle": { "type": "string", "enum": ["NONE", "MONTHLY", "YEARLY"] },
+        "notification_draw_reminder": { "type": "boolean" },
+        "notification_ticket_alert": { "type": "boolean" },
+        "notification_jackpot_power_billion": { "type": "number" },
+        "notification_jackpot_mega_billion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "email",
+        "full_name",
+        "plan",
+        "pro_billing_cycle",
+        "notification_draw_reminder",
+        "notification_ticket_alert",
+        "notification_jackpot_power_billion",
+        "notification_jackpot_mega_billion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedTicket": {
+      "title": "SavedTicket",
+      "description": "Tờ vé giấy hoặc vé Vietlott SMS do người dùng tự mua bên ngoài và lưu vào sổ để tự động đối chiếu kết quả mở thưởng.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "game_type": {
+          "type": "string",
+          "enum": [
+            "XSKT_MB",
+            "XSKT_MT",
+            "XSKT_MN",
+            "MEGA_645",
+            "POWER_655",
+            "MAX_3D",
+            "MAX_3D_PLUS",
+            "MAX_3D_PRO",
+            "KENO"
+          ]
+        },
+        "station_code": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "station_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "draw_date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "numbers_json": { "type": "array", "description": "Dãy số trên tờ vé giấy hoặc bộ số Vietlott (tối đa 20 phần tử)." },
+        "qty": { "type": "integer" },
+        "purchase_channel": { "type": "string", "enum": ["PAPER", "VIETLOTT_SMS"] },
+        "has_local_photo": { "type": "boolean", "description": "Cờ đánh dấu tờ vé có ảnh chụp lưu cục bộ trên trình duyệt (không tải ảnh base64 lên Firestore)." },
+        "note": { "type": "string", "maxLength": 200 },
+        "check_status": { "type": "string", "enum": ["WAITING", "WON", "NOT_WON"] },
+        "win_tier": { "type": "string", "maxLength": 160 },
+        "win_amount": { "type": "number" },
+        "tax_amount": { "type": "number" },
+        "net_win_amount": { "type": "number" },
+        "checked_draw_period": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "user_id",
+        "game_type",
+        "station_code",
+        "station_name",
+        "draw_date",
+        "numbers_json",
+        "qty",
+        "purchase_channel",
+        "has_local_photo",
+        "note",
+        "check_status",
+        "win_amount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Thông báo tự động báo trúng vé trong sổ, nhắc giờ quay thưởng và cảnh báo mốc Jackpot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["DRAW", "PRIZE", "JACKPOT", "SYSTEM"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "title", "message", "category", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Hồ sơ cá nhân, gói Pro và cấu hình cảnh báo của người dùng (chỉ chủ sở hữu được đọc/ghi)."
+    },
+    "/saved_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SavedTicket" },
+      "description": "Sổ lưu tờ vé cá nhân (vé giấy mua bên ngoài / Vietlott SMS) để tự động dò thưởng."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Thông báo báo trúng thưởng và cảnh báo Jackpot của từng người dùng."
+    }
+  }
+}

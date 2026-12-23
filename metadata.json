@@ -1,0 +1,6 @@
+{
+  "name": "XoSoVN Live & Smart",
+  "description": "Nền tảng tổng hợp kết quả XSKT 3 miền & Vietlott trực tuyến, thống kê lịch sử tham khảo, sổ lưu tờ vé cá nhân tự động dò thưởng và cảnh báo Jackpot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

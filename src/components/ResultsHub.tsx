@@ -672,9 +672,10 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Thanh điều hướng sản phẩm & chế độ xem số */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 bg-white dark:bg-slate-900 p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
+      {/* Thanh điều hướng sản phẩm & chế độ xem số (2 hàng rõ ràng, không bao giờ bị che tab) */}
+      <div className="flex flex-col gap-2.5 bg-white dark:bg-slate-900 p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+        {/* Hàng 1: 6 tab chức năng đầy đủ, thoáng rộng */}
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-2.5 border-b border-slate-100 dark:border-slate-800">
           {(
             [
               { id: 'MN', label: 'Miền Nam' },
@@ -687,8 +688,9 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           ).map((t) => (
             <button
               key={t.id}
+              type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === t.id
                   ? 'bg-brand text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -699,98 +701,104 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(activeTab === 'MN' || activeTab === 'MT' || activeTab === 'MB') && (
-            <>
-              <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                <select
-                  value={
-                    activeTab === 'MN'
-                      ? selectedMnDate
-                      : activeTab === 'MT'
-                      ? selectedMtDate
-                      : selectedMbDate
-                  }
-                  onChange={(e) => {
-                    if (activeTab === 'MN') setSelectedMnDate(e.target.value);
-                    else if (activeTab === 'MT') setSelectedMtDate(e.target.value);
-                    else setSelectedMbDate(e.target.value);
-                  }}
-                  aria-label="Chọn ngày mở thưởng"
-                  className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
-                >
-                  {(activeTab === 'MN' ? mnDates : activeTab === 'MT' ? mtDates : mbDates)
-                    .slice(0, 30)
-                    .map((iso) => {
-                      const wd = WEEKDAY_LABELS[new Date(`${iso}T12:00:00+07:00`).getDay()];
-                      return (
-                        <option key={iso} value={iso}>
-                          {formatDateVN(iso)} ({wd})
-                        </option>
-                      );
-                    })}
-                </select>
-              </div>
-
-              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
-                {(
-                  [
-                    { id: 'FULL', label: 'Đầy đủ' },
-                    { id: 'LAST_2', label: '2 số cuối' },
-                    { id: 'LAST_3', label: '3 số cuối' },
-                  ] as { id: NumberViewMode; label: string }[]
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setViewMode(m.id)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      viewMode === m.id
-                        ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
+        {/* Hàng 2: Chọn ngày, chế độ hiển thị số & nút đồng bộ */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(activeTab === 'MN' || activeTab === 'MT' || activeTab === 'MB') && (
+              <>
+                <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                  <select
+                    value={
+                      activeTab === 'MN'
+                        ? selectedMnDate
+                        : activeTab === 'MT'
+                        ? selectedMtDate
+                        : selectedMbDate
+                    }
+                    onChange={(e) => {
+                      if (activeTab === 'MN') setSelectedMnDate(e.target.value);
+                      else if (activeTab === 'MT') setSelectedMtDate(e.target.value);
+                      else setSelectedMbDate(e.target.value);
+                    }}
+                    aria-label="Chọn ngày mở thưởng"
+                    className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
                   >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+                    {(activeTab === 'MN' ? mnDates : activeTab === 'MT' ? mtDates : mbDates)
+                      .slice(0, 30)
+                      .map((iso) => {
+                        const wd = WEEKDAY_LABELS[new Date(`${iso}T12:00:00+07:00`).getDay()];
+                        return (
+                          <option key={iso} value={iso}>
+                            {formatDateVN(iso)} ({wd})
+                          </option>
+                        );
+                      })}
+                  </select>
+                </div>
 
-          <button
-            type="button"
-            onClick={() => setShowAutoSyncModal(true)}
-            title="Xem lịch tự động lấy kết quả xổ số hàng ngày"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <CalendarClock
-              className={`w-3.5 h-3.5 ${
-                syncStatus.autoSyncEnabled
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-400'
-              }`}
-            />
-            <span className="hidden sm:inline">Tự động hàng ngày</span>
-            <span className="sm:hidden">Tự động</span>
-          </button>
+                <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                  {(
+                    [
+                      { id: 'FULL', label: 'Đầy đủ' },
+                      { id: 'LAST_2', label: '2 số cuối' },
+                      { id: 'LAST_3', label: '3 số cuối' },
+                    ] as { id: NumberViewMode; label: string }[]
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setViewMode(m.id)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        viewMode === m.id
+                          ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
 
-          <button
-            type="button"
-            disabled={syncStatus.syncing}
-            onClick={async () => {
-              await lotteryFeedService.syncRealResults(true);
-              showToast('Đã đồng bộ kết quả xổ số mới nhất!', 'success');
-            }}
-            title={
-              syncStatus.lastSyncedAt
-                ? `Nguồn: ${syncStatus.sources.join(' · ')} · Cập nhật lúc ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('vi-VN')}`
-                : 'Tải kết quả mở thưởng mới nhất'
-            }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-brand ${syncStatus.syncing ? 'animate-spin' : ''}`} />
-            {syncStatus.syncing ? 'Đang đồng bộ...' : 'Cập nhật KQ thật'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <button
+              type="button"
+              onClick={() => setShowAutoSyncModal(true)}
+              title="Xem lịch tự động lấy kết quả xổ số hàng ngày"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <CalendarClock
+                className={`w-3.5 h-3.5 ${
+                  syncStatus.autoSyncEnabled
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-400'
+                }`}
+              />
+              <span className="hidden sm:inline">Tự động hàng ngày</span>
+              <span className="sm:hidden">Tự động</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={syncStatus.syncing}
+              onClick={async () => {
+                await lotteryFeedService.syncRealResults(true);
+                showToast('Đã đồng bộ kết quả xổ số mới nhất!', 'success');
+              }}
+              title={
+                syncStatus.lastSyncedAt
+                  ? `Nguồn: ${syncStatus.sources.join(' · ')} · Cập nhật lúc ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('vi-VN')}`
+                  : 'Tải kết quả mở thưởng mới nhất'
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-brand ${syncStatus.syncing ? 'animate-spin' : ''}`} />
+              {syncStatus.syncing ? 'Đang đồng bộ...' : 'Cập nhật KQ thật'}
+            </button>
+          </div>
         </div>
       </div>
 

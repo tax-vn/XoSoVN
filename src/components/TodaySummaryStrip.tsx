@@ -300,25 +300,25 @@ export const TodaySummaryStrip: React.FC<TodaySummaryStripProps> = ({
             </strong>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 pt-0.5">
+        <div className="flex items-center gap-1.5 pt-0.5 min-w-0">
           <button
             type="button"
             onClick={onOpenTickets}
-            className="flex-1 py-2 px-2.5 rounded-lg bg-brand-soft text-brand text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+            className="flex-1 min-w-0 py-1.5 px-2 rounded-lg bg-brand-soft text-brand text-[11px] font-bold hover:opacity-90 transition-opacity whitespace-nowrap truncate cursor-pointer"
           >
-            Mở Sổ vé
+            Sổ vé
           </button>
           <button
             type="button"
             onClick={() => onJumpToResultTab('CHECKER')}
-            className="flex-1 py-2 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 min-w-0 py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap truncate cursor-pointer"
           >
-            Dò vé nhanh
+            Dò vé
           </button>
           <button
             type="button"
             onClick={onOpenAnalytics}
-            className="py-2 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            className="shrink-0 py-1.5 px-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
             title="Mở Thống kê & AI"
           >
             AI

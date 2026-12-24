@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   Clock,
+  Loader2,
   Radio,
   RefreshCw,
   Volume2,
@@ -26,13 +27,16 @@ type LiveTab = 'MN' | 'MT' | 'MB' | 'VIETLOTT';
 
 const POLL_INTERVAL_SECONDS = 15;
 
-const MN_MT_TIERS: {
+interface PrizeTierSpec {
   key: keyof XsktPrizes;
   label: string;
   digits: number;
   slots: number;
   isSpecial?: boolean;
-}[] = [
+  cols?: string;
+}
+
+const MN_MT_TIERS: PrizeTierSpec[] = [
   { key: 'g8', label: 'Giải 8', digits: 2, slots: 1 },
   { key: 'g7', label: 'Giải 7', digits: 3, slots: 1 },
   { key: 'g6', label: 'Giải 6', digits: 4, slots: 3 },
@@ -44,14 +48,7 @@ const MN_MT_TIERS: {
   { key: 'db', label: 'Đặc Biệt', digits: 6, slots: 1, isSpecial: true },
 ];
 
-const MB_TIERS: {
-  key: keyof XsktPrizes;
-  label: string;
-  slots: number;
-  digits: number;
-  cols: string;
-  isSpecial?: boolean;
-}[] = [
+const MB_TIERS: (PrizeTierSpec & { cols: string })[] = [
   { key: 'db', label: 'Đặc Biệt', slots: 1, digits: 5, cols: 'grid-cols-1', isSpecial: true },
   { key: 'g1', label: 'Giải Nhất', slots: 1, digits: 5, cols: 'grid-cols-1' },
   { key: 'g2', label: 'Giải Nhì', slots: 2, digits: 5, cols: 'grid-cols-2' },
@@ -61,6 +58,85 @@ const MB_TIERS: {
   { key: 'g6', label: 'Giải Sáu', slots: 3, digits: 3, cols: 'grid-cols-3' },
   { key: 'g7', label: 'Giải Bảy', slots: 4, digits: 2, cols: 'grid-cols-4' },
 ];
+
+// Thứ tự quay chính thức XSKT Miền Bắc: Giải Nhất -> Nhì -> Ba -> Tư -> Năm -> Sáu -> Bảy -> Đặc Biệt
+const MB_DRAW_ORDER: PrizeTierSpec[] = [
+  MB_TIERS[1],
+  MB_TIERS[2],
+  MB_TIERS[3],
+  MB_TIERS[4],
+  MB_TIERS[5],
+  MB_TIERS[6],
+  MB_TIERS[7],
+  MB_TIERS[0],
+];
+
+function findActiveSpinningSlotKey(
+  prizes: XsktPrizes | undefined,
+  drawOrder: PrizeTierSpec[]
+): string | null {
+  for (const tier of drawOrder) {
+    const arr = (prizes?.[tier.key] as string[] | undefined) || [];
+    for (let i = 0; i < tier.slots; i++) {
+      if (!arr[i]) {
+        return `${tier.key}-${i}`;
+      }
+    }
+  }
+  return null;
+}
+
+const RollingPrizeDigits: React.FC<{
+  digits: number;
+  tick: number;
+  seed: number;
+  isSpecial?: boolean;
+}> = ({ digits, tick, seed, isSpecial }) => {
+  const renderedDigits = Array.from({ length: digits }, (_, idx) => {
+    const val = Math.abs((tick * 7 + seed * 13 + idx * 19 + ((tick + idx) % 3) * 5)) % 10;
+    return val;
+  });
+
+  return (
+    <span
+      title="Đang quay số trực tiếp"
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono tabular-nums select-none ${
+        isSpecial
+          ? 'border-red-400/90 dark:border-red-500/80 bg-red-50/90 dark:bg-red-950/60 text-red-600 dark:text-red-300 text-base sm:text-lg font-extrabold'
+          : 'border-amber-400/80 dark:border-amber-500/70 bg-amber-50/90 dark:bg-amber-950/55 text-amber-700 dark:text-amber-300 text-sm sm:text-base font-extrabold'
+      }`}
+    >
+      <Loader2
+        className={`w-3 h-3 animate-spin shrink-0 ${
+          isSpecial ? 'text-red-500 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'
+        }`}
+      />
+      <span className="inline-flex items-center tracking-wider">
+        {renderedDigits.map((d, idx) => (
+          <span key={idx} className="inline-block w-[1.05ch] text-center">
+            {d}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+};
+
+const WaitingPrizePlaceholder: React.FC<{ digits: number; isSpecial?: boolean }> = ({
+  digits,
+  isSpecial,
+}) => (
+  <span
+    title="Đang chờ đến lượt quay"
+    className={`inline-flex items-center justify-center font-mono tracking-[0.2em] animate-pulse select-none ${
+      isSpecial
+        ? 'text-red-400/70 dark:text-red-500/60 text-sm'
+        : 'text-slate-400 dark:text-slate-500 text-xs'
+    }`}
+  >
+    {'•'.repeat(digits)}
+  </span>
+);
 
 function getInitialLiveTab(): LiveTab {
   const statuses = getLiveScheduleStatuses(getVietnamNow());
@@ -106,6 +182,7 @@ export const LiveDrawView: React.FC = () => {
   const [pollCountdown, setPollCountdown] = useState(POLL_INTERVAL_SECONDS);
   const [headTailStationIdx, setHeadTailStationIdx] = useState(0);
   const [flashKeys, setFlashKeys] = useState<Set<string>>(new Set());
+  const [spinTick, setSpinTick] = useState(0);
 
   const prevSignatureRef = useRef<Record<string, string> | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
@@ -142,31 +219,6 @@ export const LiveDrawView: React.FC = () => {
       setManualSyncing(false);
     }
   }, []);
-
-  // Đồng bộ ngay khi mở trang Quay trực tiếp
-  useEffect(() => {
-    void lotteryFeedService.syncRealResults(anyRegionLive);
-  }, [anyRegionLive]);
-
-  // Tự động kéo kết quả thật mỗi 15 giây trong khung giờ đang quay thưởng
-  useEffect(() => {
-    if (!anyRegionLive) {
-      setPollCountdown(POLL_INTERVAL_SECONDS);
-      return;
-    }
-
-    const countdownId = window.setInterval(() => {
-      setPollCountdown((prev) => {
-        if (prev <= 1) {
-          void lotteryFeedService.syncRealResults(true);
-          return POLL_INTERVAL_SECONDS;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(countdownId);
-  }, [anyRegionLive]);
 
   // Reset đài đang xem Bảng Đầu Lô tô khi chuyển miền
   useEffect(() => {
@@ -301,6 +353,77 @@ export const LiveDrawView: React.FC = () => {
     [feedTick]
   );
 
+  // Kiểm tra Vietlott hôm nay có đang quay (Power: T3/T5/T7, Mega: T4/T6/CN lúc 18:00)
+  const isVietlottLiveWindow =
+    scheduleStatuses.find((s) => s.id === 'VIETLOTT')?.state === 'LIVE';
+  const isPowerSpinningNow =
+    isVietlottLiveWindow &&
+    [2, 4, 6].includes(todayWeekday) &&
+    vietlottPowerLatest?.draw_date !== todayIso;
+  const isMegaSpinningNow =
+    isVietlottLiveWindow &&
+    [0, 3, 5].includes(todayWeekday) &&
+    vietlottMegaLatest?.draw_date !== todayIso;
+
+  const isCurrentBoardSpinning =
+    ((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) ||
+    (activeTab === 'MB' && mbBundle.isLiveInProgress) ||
+    (activeTab === 'VIETLOTT' && (isPowerSpinningNow || isMegaSpinningNow));
+
+  const shouldAutoPoll = anyRegionLive || isCurrentBoardSpinning;
+
+  // Đồng bộ ngay khi mở trang Quay trực tiếp hoặc khi bước vào khung quay
+  useEffect(() => {
+    void lotteryFeedService.syncRealResults(shouldAutoPoll);
+  }, [shouldAutoPoll]);
+
+  // Tự động kéo kết quả thật mỗi 15 giây trong khung giờ đang quay thưởng
+  useEffect(() => {
+    if (!shouldAutoPoll) {
+      setPollCountdown(POLL_INTERVAL_SECONDS);
+      return;
+    }
+
+    const countdownId = window.setInterval(() => {
+      setPollCountdown((prev) => {
+        if (prev <= 1) {
+          void lotteryFeedService.syncRealResults(true);
+          return POLL_INTERVAL_SECONDS;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(countdownId);
+  }, [shouldAutoPoll]);
+
+  // Hiệu ứng nhảy số liên tục (~75ms/nhịp) chỉ chạy khi có giải đang quay lồng cầu
+  useEffect(() => {
+    if (!isCurrentBoardSpinning) return;
+    const id = window.setInterval(() => {
+      setSpinTick((t) => (t + 1) % 100000);
+    }, 75);
+    return () => window.clearInterval(id);
+  }, [isCurrentBoardSpinning]);
+
+  // Xác định chính xác ô giải ĐANG QUAY hiện tại của từng đài (MN/MT: G8->ĐB, MB: G1->G7->ĐB)
+  const activeSlotByStation = useMemo(() => {
+    const map = new Map<string, string | null>();
+    if ((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) {
+      for (const st of regionalBundle.stations) {
+        const prizes = st.draw?.prizes_json as XsktPrizes | undefined;
+        map.set(st.code, findActiveSpinningSlotKey(prizes, MN_MT_TIERS));
+      }
+    }
+    return map;
+  }, [activeTab, regionalBundle]);
+
+  const activeMbSlotKey = useMemo(() => {
+    if (activeTab !== 'MB' || !mbBundle.isLiveInProgress) return null;
+    const prizes = mbBundle.draw?.prizes_json as XsktPrizes | undefined;
+    return findActiveSpinningSlotKey(prizes, MB_DRAW_ORDER);
+  }, [activeTab, mbBundle]);
+
   // Phát hiện số mới vừa khóa trong phiên Live để nháy sáng + phát âm thanh
   useEffect(() => {
     const relevantDraws: DrawResult[] = [];
@@ -399,7 +522,7 @@ export const LiveDrawView: React.FC = () => {
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Radio className={`w-4 h-4 text-brand ${anyRegionLive ? 'animate-pulse' : ''}`} />
+            <Radio className={`w-4 h-4 text-brand ${shouldAutoPoll ? 'animate-pulse' : ''}`} />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Lịch mở thưởng trực tuyến hôm nay ({formatDateVN(todayIso)})
             </h2>
@@ -511,7 +634,7 @@ export const LiveDrawView: React.FC = () => {
             />
             {manualSyncing || syncStatus.syncing
               ? 'Đang lấy số...'
-              : anyRegionLive
+              : shouldAutoPoll
               ? `Cập nhật ngay (${pollCountdown}s)`
               : 'Cập nhật ngay'}
           </button>
@@ -528,9 +651,7 @@ export const LiveDrawView: React.FC = () => {
           {/* Header bảng trường quay */}
           <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              {((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) ||
-              (activeTab === 'MB' && mbBundle.isLiveInProgress) ||
-              (activeTab === 'VIETLOTT' && activeRegionStatus.state === 'LIVE') ? (
+              {isCurrentBoardSpinning ? (
                 <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0" />
               ) : (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -547,14 +668,13 @@ export const LiveDrawView: React.FC = () => {
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   Nguồn Minh Ngọc Trực tiếp · Đồng bộ lúc {lastSyncedLabel}
-                  {anyRegionLive ? ` · Tự động cập nhật mỗi ${POLL_INTERVAL_SECONDS}s` : ''}
+                  {shouldAutoPoll ? ` · Tự động cập nhật mỗi ${POLL_INTERVAL_SECONDS}s` : ''}
                 </p>
               </div>
             </div>
 
             <span className="text-xs font-semibold tabular-nums">
-              {((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) ||
-              (activeTab === 'MB' && mbBundle.isLiveInProgress) ? (
+              {isCurrentBoardSpinning ? (
                 <span className="text-red-700 dark:text-red-400">Đang trực tiếp từng giải</span>
               ) : activeTab !== 'VIETLOTT' &&
                 ((activeTab === 'MB' && !mbBundle.isToday) ||
@@ -569,6 +689,24 @@ export const LiveDrawView: React.FC = () => {
             </span>
           </div>
 
+          {/* Thanh chú thích nhanh khi đang quay số trực tiếp */}
+          {isCurrentBoardSpinning && activeTab !== 'VIETLOTT' && (
+            <div className="px-4 py-2 border-b border-amber-200/70 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Số đang nhảy: Đang quay lồng cầu
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                <span className="font-mono tracking-widest">•••</span>
+                Chờ đến lượt quay
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                Số đứng yên: Đã chốt chính thức
+              </span>
+            </div>
+          )}
+
           {/* 1. BẢNG TRỰC TIẾP XSKT MIỀN NAM & MIỀN TRUNG */}
           {(activeTab === 'MN' || activeTab === 'MT') && (
             <div className="overflow-x-auto">
@@ -578,25 +716,29 @@ export const LiveDrawView: React.FC = () => {
                     <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">
                       Giải
                     </th>
-                    {regionalBundle.stations.map((st) => (
-                      <th
-                        key={st.code}
-                        className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700"
-                      >
-                        <div className="flex flex-col items-center gap-0.5">
-                          <span>{st.name}</span>
-                          {st.draw?.status === 'LIVE' && (
-                            <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
-                              Đang quay...
-                            </span>
-                          )}
-                        </div>
-                      </th>
-                    ))}
+                    {regionalBundle.stations.map((st) => {
+                      const stSpinning = activeSlotByStation.get(st.code) !== null && regionalBundle.isLiveInProgress;
+                      return (
+                        <th
+                          key={st.code}
+                          className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700"
+                        >
+                          <div className="flex flex-col items-center gap-0.5">
+                            <span>{st.name}</span>
+                            {stSpinning && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-600 dark:text-red-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-ping" />
+                                Đang quay
+                              </span>
+                            )}
+                          </div>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {MN_MT_TIERS.map((row) => (
+                  {MN_MT_TIERS.map((row, rowIdx) => (
                     <tr
                       key={row.key}
                       className={row.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}
@@ -610,13 +752,14 @@ export const LiveDrawView: React.FC = () => {
                       >
                         {row.label}
                       </td>
-                      {regionalBundle.stations.map((st) => {
+                      {regionalBundle.stations.map((st, stIdx) => {
                         const prizes = st.draw?.prizes_json as XsktPrizes | undefined;
                         const actualArr = (prizes?.[row.key] as string[] | undefined) || [];
                         const slots = Array.from(
                           { length: Math.max(row.slots, actualArr.length) },
                           (_, i) => actualArr[i] || ''
                         );
+                        const stationActiveSlot = activeSlotByStation.get(st.code);
                         return (
                           <td
                             key={st.code}
@@ -626,7 +769,36 @@ export const LiveDrawView: React.FC = () => {
                               {slots.map((val, idx) => {
                                 const sigKey = `${st.code}-${regionalBundle.displayDate}-${row.key}-${idx}`;
                                 const justLocked = flashKeys.has(sigKey);
-                                const isWaitingLive = !val && regionalBundle.isLiveInProgress;
+                                const slotKey = `${row.key}-${idx}`;
+                                const isActiveSpinning =
+                                  !val &&
+                                  regionalBundle.isLiveInProgress &&
+                                  stationActiveSlot === slotKey;
+                                const isWaitingTurn =
+                                  !val && regionalBundle.isLiveInProgress && !isActiveSpinning;
+
+                                if (isActiveSpinning) {
+                                  return (
+                                    <RollingPrizeDigits
+                                      key={idx}
+                                      digits={row.digits}
+                                      tick={spinTick}
+                                      seed={stIdx * 31 + rowIdx * 7 + idx + 1}
+                                      isSpecial={row.isSpecial}
+                                    />
+                                  );
+                                }
+
+                                if (isWaitingTurn) {
+                                  return (
+                                    <WaitingPrizePlaceholder
+                                      key={idx}
+                                      digits={row.digits}
+                                      isSpecial={row.isSpecial}
+                                    />
+                                  );
+                                }
+
                                 return (
                                   <span
                                     key={idx}
@@ -634,13 +806,9 @@ export const LiveDrawView: React.FC = () => {
                                       row.isSpecial
                                         ? 'text-lg sm:text-xl font-extrabold text-red-700 dark:text-red-400'
                                         : 'text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100'
-                                    } ${
-                                      isWaitingLive
-                                        ? 'text-amber-500 dark:text-amber-400 animate-pulse text-xs font-normal'
-                                        : ''
                                     } ${justLocked ? 'animate-lock-flash bg-amber-100/80 dark:bg-amber-900/50' : ''}`}
                                   >
-                                    {val || (isWaitingLive ? 'Đang quay...' : '—')}
+                                    {val || '—'}
                                   </span>
                                 );
                               })}
@@ -669,7 +837,7 @@ export const LiveDrawView: React.FC = () => {
                 </div>
               )}
 
-              {MB_TIERS.map((r) => {
+              {MB_TIERS.map((r, rIdx) => {
                 const prizes = mbBundle.draw?.prizes_json as XsktPrizes | undefined;
                 const arr = (prizes?.[r.key] as string[] | undefined) || [];
                 const slots = Array.from(
@@ -692,11 +860,38 @@ export const LiveDrawView: React.FC = () => {
                     >
                       {r.label}
                     </div>
-                    <div className={`flex-1 grid ${r.cols} gap-2 px-3 py-2.5 text-center`}>
+                    <div className={`flex-1 grid ${r.cols} gap-2 px-3 py-2.5 text-center place-items-center`}>
                       {slots.map((val, idx) => {
                         const sigKey = `${mbBundle.draw?.station_code || 'MB'}-${mbBundle.displayDate}-${r.key}-${idx}`;
                         const justLocked = flashKeys.has(sigKey);
-                        const isWaitingLive = !val && mbBundle.isLiveInProgress;
+                        const slotKey = `${r.key}-${idx}`;
+                        const isActiveSpinning =
+                          !val && mbBundle.isLiveInProgress && activeMbSlotKey === slotKey;
+                        const isWaitingTurn =
+                          !val && mbBundle.isLiveInProgress && !isActiveSpinning;
+
+                        if (isActiveSpinning) {
+                          return (
+                            <RollingPrizeDigits
+                              key={idx}
+                              digits={r.digits}
+                              tick={spinTick}
+                              seed={rIdx * 17 + idx * 5 + 3}
+                              isSpecial={r.isSpecial}
+                            />
+                          );
+                        }
+
+                        if (isWaitingTurn) {
+                          return (
+                            <WaitingPrizePlaceholder
+                              key={idx}
+                              digits={r.digits}
+                              isSpecial={r.isSpecial}
+                            />
+                          );
+                        }
+
                         return (
                           <span
                             key={idx}
@@ -704,13 +899,9 @@ export const LiveDrawView: React.FC = () => {
                               r.isSpecial
                                 ? 'text-xl font-extrabold text-red-700 dark:text-red-400'
                                 : 'text-base font-bold text-slate-900 dark:text-slate-100'
-                            } ${
-                              isWaitingLive
-                                ? 'text-amber-500 dark:text-amber-400 animate-pulse text-xs font-normal'
-                                : ''
                             } ${justLocked ? 'animate-lock-flash bg-amber-100/80 dark:bg-amber-900/50' : ''}`}
                           >
-                            {val || (isWaitingLive ? 'Đang quay...' : '—')}
+                            {val || '—'}
                           </span>
                         );
                       })}
@@ -732,13 +923,23 @@ export const LiveDrawView: React.FC = () => {
                       Vietlott Power 6/55
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Kỳ {vietlottPowerLatest?.draw_period || '—'} · Ngày{' '}
-                      {vietlottPowerLatest ? formatDateVN(vietlottPowerLatest.draw_date) : '—'}
+                      {isPowerSpinningNow
+                        ? `Đang quay thưởng kỳ hôm nay · Ngày ${formatDateVN(todayIso)}`
+                        : `Kỳ ${vietlottPowerLatest?.draw_period || '—'} · Ngày ${
+                            vietlottPowerLatest ? formatDateVN(vietlottPowerLatest.draw_date) : '—'
+                          }`}
                     </p>
                   </div>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Quay T3 · T5 · T7 (18:00)
-                  </span>
+                  {isPowerSpinningNow ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 dark:text-red-400">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Đang quay số...
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Quay T3 · T5 · T7 (18:00)
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -761,24 +962,48 @@ export const LiveDrawView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {((vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
-                    (num, idx) => (
-                      <span
-                        key={idx}
-                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
-                      >
-                        {num}
-                      </span>
-                    )
-                  )}
-                  {(vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.specialBall && (
+                  {isPowerSpinningNow ? (
                     <>
+                      {Array.from({ length: 6 }, (_, idx) => {
+                        const ball = String(((spinTick * 7 + idx * 11 + 3) % 55) + 1).padStart(2, '0');
+                        return (
+                          <span
+                            key={idx}
+                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-50 dark:bg-amber-950/70 border-2 border-amber-400 dark:border-amber-500 text-amber-700 dark:text-amber-300 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                          >
+                            {ball}
+                          </span>
+                        );
+                      })}
                       <span className="text-slate-300 dark:text-slate-600 font-bold text-xl px-0.5">
                         |
                       </span>
-                      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500 text-slate-950 ring-4 ring-amber-200 dark:ring-amber-700/60 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums">
-                        {(vietlottPowerLatest?.prizes_json as VietlottPrizes).specialBall}
+                      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-red-50 dark:bg-red-950/70 border-2 border-red-400 dark:border-red-500 text-red-600 dark:text-red-300 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums">
+                        {String(((spinTick * 13 + 29) % 55) + 1).padStart(2, '0')}
                       </span>
+                    </>
+                  ) : (
+                    <>
+                      {((vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
+                        (num, idx) => (
+                          <span
+                            key={idx}
+                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                          >
+                            {num}
+                          </span>
+                        )
+                      )}
+                      {(vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.specialBall && (
+                        <>
+                          <span className="text-slate-300 dark:text-slate-600 font-bold text-xl px-0.5">
+                            |
+                          </span>
+                          <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500 text-slate-950 ring-4 ring-amber-200 dark:ring-amber-700/60 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums">
+                            {(vietlottPowerLatest?.prizes_json as VietlottPrizes).specialBall}
+                          </span>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -790,13 +1015,23 @@ export const LiveDrawView: React.FC = () => {
                   <div>
                     <h4 className="text-sm font-extrabold text-brand">Vietlott Mega 6/45</h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      Kỳ {vietlottMegaLatest?.draw_period || '—'} · Ngày{' '}
-                      {vietlottMegaLatest ? formatDateVN(vietlottMegaLatest.draw_date) : '—'}
+                      {isMegaSpinningNow
+                        ? `Đang quay thưởng kỳ hôm nay · Ngày ${formatDateVN(todayIso)}`
+                        : `Kỳ ${vietlottMegaLatest?.draw_period || '—'} · Ngày ${
+                            vietlottMegaLatest ? formatDateVN(vietlottMegaLatest.draw_date) : '—'
+                          }`}
                     </p>
                   </div>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Quay T4 · T6 · CN (18:00)
-                  </span>
+                  {isMegaSpinningNow ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 dark:text-red-400">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Đang quay số...
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Quay T4 · T6 · CN (18:00)
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
@@ -809,16 +1044,28 @@ export const LiveDrawView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {((vietlottMegaLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
-                    (num, idx) => (
-                      <span
-                        key={idx}
-                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
-                      >
-                        {num}
-                      </span>
-                    )
-                  )}
+                  {isMegaSpinningNow
+                    ? Array.from({ length: 6 }, (_, idx) => {
+                        const ball = String(((spinTick * 9 + idx * 7 + 5) % 45) + 1).padStart(2, '0');
+                        return (
+                          <span
+                            key={idx}
+                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-50 dark:bg-amber-950/70 border-2 border-amber-400 dark:border-amber-500 text-amber-700 dark:text-amber-300 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                          >
+                            {ball}
+                          </span>
+                        );
+                      })
+                    : ((vietlottMegaLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
+                        (num, idx) => (
+                          <span
+                            key={idx}
+                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                          >
+                            {num}
+                          </span>
+                        )
+                      )}
                 </div>
               </div>
             </div>

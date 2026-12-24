@@ -328,11 +328,20 @@ function decodeHtmlText(raw: string): string {
     .trim();
 }
 
+const LIVE_SPINNING_MARKER_RE = /runLoto|loading\.gif|loto\.gif|get_value_load_first_loading/i;
+
 function extractDivNumbers(cellHtml: string): string[] {
   const divs = [...cellHtml.matchAll(/<div[^>]*>([\s\S]*?)<\/div>/gi)];
   const rawList =
     divs.length > 0
-      ? divs.map((m) => decodeHtmlText(m[1]).replace(/\D/g, ''))
+      ? divs.map((m) => {
+          const inner = m[1];
+          // Bỏ qua các ô đang quay (runLoto) hoặc đang chờ (loading.gif) trên trang Minh Ngọc Live
+          if (LIVE_SPINNING_MARKER_RE.test(inner)) return '';
+          return decodeHtmlText(inner).replace(/\D/g, '');
+        })
+      : LIVE_SPINNING_MARKER_RE.test(cellHtml)
+      ? []
       : decodeHtmlText(cellHtml)
           .split(/[\s,\-]+/)
           .map((s) => s.replace(/\D/g, ''));
@@ -400,7 +409,8 @@ async function fetchMinhNgocXsktFromUrl(
       };
 
       const totalCount = countXsktPrizeNums(prizes);
-      if (totalCount < 1) continue;
+      const isActivelySpinning = /runLoto/i.test(box);
+      if (totalCount < 1 && !isActivelySpinning) continue;
 
       // Extract real MB Special Prize symbols (Mã ký hiệu trúng Đặc Biệt)
       const symMatch =
@@ -451,7 +461,8 @@ async function fetchMinhNgocXsktFromUrl(
         };
 
         const totalCount = countXsktPrizeNums(prizes);
-        if (totalCount < 1) continue;
+        const isActivelySpinning = /runLoto/i.test(stTable);
+        if (totalCount < 1 && !isActivelySpinning) continue;
 
         draws.push({
           id: `mn_${region.toLowerCase()}_${station.code}_${drawDate}`,

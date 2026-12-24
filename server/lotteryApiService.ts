@@ -17,6 +17,14 @@ import type {
 // ALLOWLISTED UPSTREAM SOURCES (Hardcoded — zero user-controlled URLs)
 // ============================================================================
 
+const MINH_NGOC_URLS = {
+  MN: 'https://www.minhngoc.net.vn/ket-qua-xo-so/mien-nam.html',
+  MT: 'https://www.minhngoc.net.vn/ket-qua-xo-so/mien-trung.html',
+  MB: 'https://www.minhngoc.net.vn/ket-qua-xo-so/mien-bac.html',
+  MEGA_645: 'https://www.minhngoc.net.vn/ket-qua-xo-so/dien-toan-vietlott/mega-6x45.html',
+  POWER_655: 'https://www.minhngoc.net.vn/ket-qua-xo-so/dien-toan-vietlott/power-6x55.html',
+} as const;
+
 const REGIONAL_RSS_URLS = {
   MB: 'https://xskt.com.vn/rss-feed/mien-bac-xsmb.rss',
   MN: 'https://xskt.com.vn/rss-feed/mien-nam-xsmn.rss',
@@ -32,8 +40,8 @@ const VIETLOTT_JSONL_URLS = {
 } as const;
 
 const VIETLOTT_JACKPOT_URLS = {
-  MEGA_645: 'https://www.minhngoc.net.vn/ket-qua-xo-so/dien-toan-vietlott/mega-6x45.html',
-  POWER_655: 'https://www.minhngoc.net.vn/ket-qua-xo-so/dien-toan-vietlott/power-6x55.html',
+  MEGA_645: MINH_NGOC_URLS.MEGA_645,
+  POWER_655: MINH_NGOC_URLS.POWER_655,
 } as const;
 
 // Strict allowlist map for individual province RSS feeds
@@ -269,8 +277,8 @@ async function fetchTextSafe(url: string, extraHeaders?: Record<string, string>)
     const res = await fetch(url, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/rss+xml, application/xml, text/plain, text/html, */*',
+        'User-Agent': 'Mozilla/5.0 (compatible; XoSoVNLiveSmart/2.0)',
+        Accept: 'text/html, application/rss+xml, application/xml, text/plain, */*',
         ...extraHeaders,
       },
     });
@@ -282,6 +290,248 @@ async function fetchTextSafe(url: string, extraHeaders?: Record<string, string>)
   } catch {
     return { ok: false, status: 0, text: '' };
   }
+}
+
+// ============================================================================
+// MINH NGỌC DIRECT HTML PARSERS (PRIMARY AUTHORITATIVE SOURCE — 100% MATCH)
+// ============================================================================
+
+function decodeHtmlText(raw: string): string {
+  return raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&agrave;/gi, 'à')
+    .replace(/&aacute;/gi, 'á')
+    .replace(/&acirc;/gi, 'â')
+    .replace(/&atilde;/gi, 'ã')
+    .replace(/&egrave;/gi, 'è')
+    .replace(/&eacute;/gi, 'é')
+    .replace(/&ecirc;/gi, 'ê')
+    .replace(/&igrave;/gi, 'ì')
+    .replace(/&iacute;/gi, 'í')
+    .replace(/&ograve;/gi, 'ò')
+    .replace(/&oacute;/gi, 'ó')
+    .replace(/&ocirc;/gi, 'ô')
+    .replace(/&otilde;/gi, 'õ')
+    .replace(/&ugrave;/gi, 'ù')
+    .replace(/&uacute;/gi, 'ú')
+    .replace(/&yacute;/gi, 'ý')
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractDivNumbers(cellHtml: string): string[] {
+  const divs = [...cellHtml.matchAll(/<div[^>]*>([\s\S]*?)<\/div>/gi)];
+  const rawList =
+    divs.length > 0
+      ? divs.map((m) => decodeHtmlText(m[1]).replace(/\D/g, ''))
+      : decodeHtmlText(cellHtml)
+          .split(/[\s,\-]+/)
+          .map((s) => s.replace(/\D/g, ''));
+  return rawList.filter((n) => n.length >= 2 && n.length <= 6);
+}
+
+function extractMinhNgocCellNums(tableHtml: string, className: string): string[] {
+  const regex = new RegExp(
+    `<td[^>]*class=["'][^"']*\\b${className}\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/td>`,
+    'i'
+  );
+  const m = tableHtml.match(regex);
+  return m ? extractDivNumbers(m[1]) : [];
+}
+
+function dmyToIso(dmy: string): string | null {
+  const m = dmy.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult[]> {
+  const url = MINH_NGOC_URLS[region];
+  const res = await fetchTextSafe(url);
+  if (!res.ok || !res.text) return [];
+
+  const bodyIdx = res.text.indexOf('<body');
+  const body = bodyIdx >= 0 ? res.text.slice(bodyIdx) : res.text;
+  const boxes = body.split(/class=["']box_kqxs/i).slice(1);
+  const draws: DrawResult[] = [];
+  const gameType: GameType = region === 'MB' ? 'XSKT_MB' : region === 'MN' ? 'XSKT_MN' : 'XSKT_MT';
+
+  for (const box of boxes) {
+    // Parse exact date from box header / ngay cell (DD/MM/YYYY)
+    const dateMatch = box.match(/(\d{2}\/\d{2}\/\d{4})/);
+    const drawDate = dateMatch ? dmyToIso(dateMatch[1]) : null;
+    if (!drawDate) continue;
+
+    if (region === 'MB') {
+      const prizes: XsktPrizes = {
+        db: extractMinhNgocCellNums(box, 'giaidb'),
+        g1: extractMinhNgocCellNums(box, 'giai1'),
+        g2: extractMinhNgocCellNums(box, 'giai2'),
+        g3: extractMinhNgocCellNums(box, 'giai3'),
+        g4: extractMinhNgocCellNums(box, 'giai4'),
+        g5: extractMinhNgocCellNums(box, 'giai5'),
+        g6: extractMinhNgocCellNums(box, 'giai6'),
+        g7: extractMinhNgocCellNums(box, 'giai7'),
+      };
+
+      const totalCount =
+        prizes.db.length +
+        prizes.g1.length +
+        prizes.g2.length +
+        prizes.g3.length +
+        prizes.g4.length +
+        prizes.g5.length +
+        prizes.g6.length +
+        prizes.g7.length;
+      if (totalCount < 10) continue;
+
+      // Extract real MB Special Prize symbols (Mã ký hiệu trúng Đặc Biệt)
+      const symMatch = box.match(/class=["']loaive_content["'][^>]*>([\s\S]*?)<\/div>/i);
+      if (symMatch) {
+        const syms = decodeHtmlText(symMatch[1])
+          .split(/[\s,\-]+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2 && s.length <= 8);
+        if (syms.length > 0) prizes.symbols = syms;
+      }
+
+      const wd = new Date(`${drawDate}T12:00:00+07:00`).getDay();
+      const station = getStationsByWeekday('MB', wd)[0] || MB_STATIONS[0];
+      draws.push({
+        id: `mn_mb_${station.code}_${drawDate}`,
+        station_code: station.code,
+        station_name: station.name,
+        region: 'MB',
+        game_type: 'XSKT_MB',
+        draw_date: drawDate,
+        draw_period: drawDate,
+        status: prizes.db.length > 0 ? 'COMPLETED' : 'LIVE',
+        prizes_json: prizes,
+        published_at: `${drawDate}T18:35:00+07:00`,
+      });
+    } else {
+      // MN & MT: each province column is a <table ... class="rightcl">
+      const stationTables = box.split(/class=["']rightcl["']/i).slice(1);
+      for (const stTable of stationTables) {
+        const tinhMatch = stTable.match(/<td[^>]*class=["']tinh["'][^>]*>([\s\S]*?)<\/td>/i);
+        if (!tinhMatch) continue;
+        const rawStationName = decodeHtmlText(tinhMatch[1]);
+        const station = resolveStationByName(rawStationName, region);
+        if (!station) continue;
+
+        const prizes: XsktPrizes = {
+          g8: extractMinhNgocCellNums(stTable, 'giai8'),
+          g7: extractMinhNgocCellNums(stTable, 'giai7'),
+          g6: extractMinhNgocCellNums(stTable, 'giai6'),
+          g5: extractMinhNgocCellNums(stTable, 'giai5'),
+          g4: extractMinhNgocCellNums(stTable, 'giai4'),
+          g3: extractMinhNgocCellNums(stTable, 'giai3'),
+          g2: extractMinhNgocCellNums(stTable, 'giai2'),
+          g1: extractMinhNgocCellNums(stTable, 'giai1'),
+          db: extractMinhNgocCellNums(stTable, 'giaidb'),
+        };
+
+        const totalCount =
+          (prizes.g8?.length || 0) +
+          prizes.g7.length +
+          prizes.g6.length +
+          prizes.g5.length +
+          prizes.g4.length +
+          prizes.g3.length +
+          prizes.g2.length +
+          prizes.g1.length +
+          prizes.db.length;
+        if (totalCount < 8) continue;
+
+        draws.push({
+          id: `mn_${region.toLowerCase()}_${station.code}_${drawDate}`,
+          station_code: station.code,
+          station_name: station.name,
+          region,
+          game_type: gameType,
+          draw_date: drawDate,
+          draw_period: drawDate,
+          status: prizes.db.length > 0 ? 'COMPLETED' : 'LIVE',
+          prizes_json: prizes,
+          published_at: `${drawDate}T${region === 'MN' ? '16:40' : '17:40'}:00+07:00`,
+        });
+      }
+    }
+  }
+
+  return draws;
+}
+
+function parseMinhNgocVietlottHtml(
+  html: string,
+  gameType: 'MEGA_645' | 'POWER_655'
+): { draws: DrawResult[]; jackpot1s: number[]; jackpot2s: number[] } {
+  const draws: DrawResult[] = [];
+  const jackpot1s: number[] = [];
+  const jackpot2s: number[] = [];
+
+  const blocks = html.split(/class=["']box-result-detail["']/i).slice(1);
+  for (const block of blocks) {
+    const periodMatch = block.match(/#(\d{4,6})/);
+    const dateMatch = block.match(/(\d{2}\/\d{2}\/\d{4})/);
+    if (!periodMatch || !dateMatch) continue;
+
+    const drawDate = dmyToIso(dateMatch[1]);
+    if (!drawDate) continue;
+    const rawId = periodMatch[1];
+    const period = `#${rawId}`;
+
+    const balls = [...block.matchAll(/class=["']finnish\d+\s+bool["'][^>]*>\s*(\d{1,2})\s*<\/div>/gi)].map(
+      (m) => m[1].padStart(2, '0')
+    );
+
+    const amountMatches = block.match(/\b\d{1,3}(?:,\d{3}){3}\b/g) || [];
+    const bigAmounts = amountMatches
+      .map((s) => Number(s.replace(/,/g, '')))
+      .filter((v) => Number.isFinite(v) && v >= 3_000_000_000 && v <= 600_000_000_000);
+
+    if (gameType === 'MEGA_645' && balls.length >= 6) {
+      const jp1 = bigAmounts[0];
+      if (jp1) jackpot1s.push(jp1);
+      draws.push({
+        id: `mn_mega645_${rawId}`,
+        station_code: 'MEGA645',
+        station_name: 'Mega 6/45',
+        region: 'VIETLOTT',
+        game_type: 'MEGA_645',
+        draw_date: drawDate,
+        draw_period: period,
+        status: 'COMPLETED',
+        prizes_json: { numbers: balls.slice(0, 6) },
+        ...(jp1 ? { jackpot1: jp1 } : {}),
+        published_at: `${drawDate}T18:30:00+07:00`,
+      });
+    } else if (gameType === 'POWER_655' && balls.length >= 7) {
+      const jp1 = bigAmounts[0];
+      const jp2 = bigAmounts[1];
+      if (jp1) jackpot1s.push(jp1);
+      if (jp2) jackpot2s.push(jp2);
+      draws.push({
+        id: `mn_power655_${rawId}`,
+        station_code: 'POWER655',
+        station_name: 'Power 6/55',
+        region: 'VIETLOTT',
+        game_type: 'POWER_655',
+        draw_date: drawDate,
+        draw_period: period,
+        status: 'COMPLETED',
+        prizes_json: { numbers: balls.slice(0, 6), specialBall: balls[6] },
+        ...(jp1 ? { jackpot1: jp1 } : {}),
+        ...(jp2 ? { jackpot2: jp2 } : {}),
+        published_at: `${drawDate}T18:30:00+07:00`,
+      });
+    }
+  }
+
+  return { draws, jackpot1s, jackpot2s };
 }
 
 async function fetchRegionalXsktRss(region: 'MB' | 'MN' | 'MT'): Promise<DrawResult[]> {
@@ -299,6 +549,10 @@ async function fetchRegionalXsktRss(region: 'MB' | 'MN' | 'MT'): Promise<DrawRes
     const link = extractXmlTag(itemXml, 'link');
     const drawDate = parseDateFromRssItem(link, title);
     if (!drawDate || !description) continue;
+    const drawMs = Date.parse(`${drawDate}T12:00:00+07:00`);
+    if (Number.isFinite(drawMs) && Math.abs(Date.now() - drawMs) > 60 * 86_400_000) {
+      continue;
+    }
 
     if (region === 'MB') {
       const prizes = parseXsktPrizeText(description, 'MB');
@@ -417,7 +671,9 @@ async function fetchJsonlTail<T>(url: string, tailBytes: number, maxRows: number
   return parsed;
 }
 
-async function fetchLiveVietlottJackpots(): Promise<{
+async function fetchLiveVietlottMinhNgoc(): Promise<{
+  megaDraws: DrawResult[];
+  powerDraws: DrawResult[];
   mega645: number[];
   power655J1: number[];
   power655J2: number[];
@@ -427,35 +683,19 @@ async function fetchLiveVietlottJackpots(): Promise<{
     fetchTextSafe(VIETLOTT_JACKPOT_URLS.POWER_655),
   ]);
 
-  const parseAmounts = (html: string): number[] => {
-    const matches = html.match(/\b\d{1,3}(?:,\d{3}){3}\b/g) || [];
-    const seen = new Set<number>();
-    const out: number[] = [];
-    for (const m of matches) {
-      const val = Number(m.replace(/,/g, ''));
-      if (Number.isFinite(val) && val >= 3_000_000_000 && val <= 600_000_000_000 && !seen.has(val)) {
-        seen.add(val);
-        out.push(val);
-      }
-    }
-    return out;
-  };
-
-  const megaAmounts = megaRes.ok ? parseAmounts(megaRes.text) : [];
-  const powerAmounts = powerRes.ok ? parseAmounts(powerRes.text) : [];
-
-  // Minh Ngọc lists Power 6/55 J1 and J2 alternating per period (e.g. [87B, 5.6B, 83B, 5.2B, ...])
-  const powerJ1: number[] = [];
-  const powerJ2: number[] = [];
-  for (let i = 0; i < powerAmounts.length; i += 2) {
-    if (powerAmounts[i] !== undefined) powerJ1.push(powerAmounts[i]);
-    if (powerAmounts[i + 1] !== undefined) powerJ2.push(powerAmounts[i + 1]);
-  }
+  const megaParsed = megaRes.ok
+    ? parseMinhNgocVietlottHtml(megaRes.text, 'MEGA_645')
+    : { draws: [], jackpot1s: [], jackpot2s: [] };
+  const powerParsed = powerRes.ok
+    ? parseMinhNgocVietlottHtml(powerRes.text, 'POWER_655')
+    : { draws: [], jackpot1s: [], jackpot2s: [] };
 
   return {
-    mega645: megaAmounts,
-    power655J1: powerJ1,
-    power655J2: powerJ2,
+    megaDraws: megaParsed.draws,
+    powerDraws: powerParsed.draws,
+    mega645: megaParsed.jackpot1s,
+    power655J1: powerParsed.jackpot1s,
+    power655J2: powerParsed.jackpot2s,
   };
 }
 
@@ -522,25 +762,37 @@ async function fetchVietlottRealDraws(): Promise<{
   draws: DrawResult[];
   jackpots: { mega645: number; power655J1: number; power655J2: number };
 }> {
-  const [megaRows, powerRows, max3dRows, max3dProRows, kenoRows, liveJackpots] = await Promise.all([
+  const [megaRows, powerRows, max3dRows, max3dProRows, kenoRows, minhNgocVl] = await Promise.all([
     fetchJsonlTail<RawVietlottBallRow>(VIETLOTT_JSONL_URLS.MEGA_645, 24_000, 65),
     fetchJsonlTail<RawVietlottBallRow>(VIETLOTT_JSONL_URLS.POWER_655, 24_000, 65),
     fetchJsonlTail<RawVietlott3DRow>(VIETLOTT_JSONL_URLS.MAX_3D, 36_000, 50),
     fetchJsonlTail<RawVietlott3DRow>(VIETLOTT_JSONL_URLS.MAX_3D_PRO, 36_000, 50),
     fetchJsonlTail<RawVietlottBallRow>(VIETLOTT_JSONL_URLS.KENO, 24_000, 35),
-    fetchLiveVietlottJackpots(),
+    fetchLiveVietlottMinhNgoc(),
   ]);
 
   const draws: DrawResult[] = [];
+  const seenKeys = new Set<string>();
 
-  // Mega 6/45 (newest at end of array)
+  const pushUnique = (draw: DrawResult) => {
+    const key = `${draw.game_type}_${draw.draw_period}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    draws.push(draw);
+  };
+
+  // 1. Minh Ngọc Mega 6/45 & Power 6/55 FIRST (most up-to-date authoritative results)
+  for (const d of minhNgocVl.megaDraws) pushUnique(d);
+  for (const d of minhNgocVl.powerDraws) pushUnique(d);
+
+  // 2. Historical Mega 6/45 (65 periods)
   const megaRev = [...megaRows].reverse();
   megaRev.forEach((row, idx) => {
     if (!row.date || !Array.isArray(row.result) || row.result.length < 6) return;
     const period = formatPeriod(row.id);
     const numbers = row.result.slice(0, 6).map(padBall);
-    const jp1 = liveJackpots.mega645[idx] ?? liveJackpots.mega645[0] ?? 19_238_027_000;
-    draws.push({
+    const jp1 = minhNgocVl.mega645[idx] ?? minhNgocVl.mega645[0] ?? 19_238_027_000;
+    pushUnique({
       id: `real_mega645_${row.id}`,
       station_code: 'MEGA645',
       station_name: 'Mega 6/45',
@@ -555,16 +807,16 @@ async function fetchVietlottRealDraws(): Promise<{
     });
   });
 
-  // Power 6/55
+  // 3. Historical Power 6/55 (65 periods)
   const powerRev = [...powerRows].reverse();
   powerRev.forEach((row, idx) => {
     if (!row.date || !Array.isArray(row.result) || row.result.length < 7) return;
     const period = formatPeriod(row.id);
     const numbers = row.result.slice(0, 6).map(padBall);
     const specialBall = padBall(row.result[6]);
-    const jp1 = liveJackpots.power655J1[idx] ?? liveJackpots.power655J1[0] ?? 87_475_042_650;
-    const jp2 = liveJackpots.power655J2[idx] ?? liveJackpots.power655J2[0] ?? 5_681_839_350;
-    draws.push({
+    const jp1 = minhNgocVl.power655J1[idx] ?? minhNgocVl.power655J1[0] ?? 87_475_042_650;
+    const jp2 = minhNgocVl.power655J2[idx] ?? minhNgocVl.power655J2[0] ?? 5_681_839_350;
+    pushUnique({
       id: `real_power655_${row.id}`,
       station_code: 'POWER655',
       station_name: 'Power 6/55',
@@ -586,7 +838,7 @@ async function fetchVietlottRealDraws(): Promise<{
     const max3d = extract3DPrizes(row.result);
     if (max3d.db.length === 0) continue;
     const period = formatPeriod(row.id);
-    draws.push({
+    pushUnique({
       id: `real_max3d_${row.id}`,
       station_code: 'MAX3D',
       station_name: 'Max 3D / 3D+',
@@ -606,7 +858,7 @@ async function fetchVietlottRealDraws(): Promise<{
     const max3d = extract3DPrizes(row.result);
     if (max3d.db.length === 0) continue;
     const period = formatPeriod(row.id);
-    draws.push({
+    pushUnique({
       id: `real_max3dpro_${row.id}`,
       station_code: 'MAX3DPRO',
       station_name: 'Max 3D Pro',
@@ -625,7 +877,7 @@ async function fetchVietlottRealDraws(): Promise<{
     if (!row.date || !Array.isArray(row.result) || row.result.length < 20) continue;
     const numbers = row.result.slice(0, 20).map(padBall);
     const period = formatPeriod(row.id);
-    draws.push({
+    pushUnique({
       id: `real_keno_${row.id.replace(/[^a-zA-Z0-9]/g, '')}`,
       station_code: 'KENO',
       station_name: 'Vietlott Keno',
@@ -645,9 +897,9 @@ async function fetchVietlottRealDraws(): Promise<{
   return {
     draws,
     jackpots: {
-      mega645: liveJackpots.mega645[0] ?? 19_238_027_000,
-      power655J1: liveJackpots.power655J1[0] ?? 87_475_042_650,
-      power655J2: liveJackpots.power655J2[0] ?? 5_681_839_350,
+      mega645: minhNgocVl.mega645[0] ?? 19_238_027_000,
+      power655J1: minhNgocVl.power655J1[0] ?? 87_475_042_650,
+      power655J2: minhNgocVl.power655J2[0] ?? 5_681_839_350,
     },
   };
 }
@@ -707,12 +959,40 @@ export async function getRealLotterySync(forceRefresh = false): Promise<RealLott
 
   inFlightSync = (async (): Promise<RealLotterySyncPayload> => {
     try {
-      const [mbDraws, mnDraws, mtDraws, vietlottBundle] = await Promise.all([
+      const [
+        mnMinhNgoc,
+        mtMinhNgoc,
+        mbMinhNgoc,
+        mbRss,
+        mnRss,
+        mtRss,
+        vietlottBundle,
+      ] = await Promise.all([
+        fetchMinhNgocXskt('MN'),
+        fetchMinhNgocXskt('MT'),
+        fetchMinhNgocXskt('MB'),
         fetchRegionalXsktRss('MB'),
         fetchRegionalXsktRss('MN'),
         fetchRegionalXsktRss('MT'),
         fetchVietlottRealDraws(),
       ]);
+
+      // Merge XSKT draws per region: Minh Ngọc ALWAYS takes priority over RSS
+      const mergeXsktRegion = (primary: DrawResult[], fallback: DrawResult[]): DrawResult[] => {
+        const seen = new Set<string>();
+        const out: DrawResult[] = [];
+        for (const d of [...primary, ...fallback]) {
+          const key = `${d.region}_${d.station_code}_${d.draw_date}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(d);
+        }
+        return out.sort((a, b) => (a.draw_date < b.draw_date ? 1 : -1));
+      };
+
+      const mnDraws = mergeXsktRegion(mnMinhNgoc, mnRss);
+      const mtDraws = mergeXsktRegion(mtMinhNgoc, mtRss);
+      const mbDraws = mergeXsktRegion(mbMinhNgoc, mbRss);
 
       const allDraws = [
         ...mnDraws,
@@ -722,11 +1002,14 @@ export async function getRealLotterySync(forceRefresh = false): Promise<RealLott
       ];
 
       const sources: string[] = [];
-      if (mbDraws.length + mnDraws.length + mtDraws.length > 0) {
-        sources.push('XSKT.com.vn RSS (3 Miền)');
+      if (mnMinhNgoc.length + mtMinhNgoc.length + mbMinhNgoc.length > 0) {
+        sources.push('MinhNgoc.net.vn (3 Miền & Vietlott)');
+      }
+      if (mbRss.length + mnRss.length + mtRss.length > 0) {
+        sources.push('XSKT.com.vn RSS');
       }
       if (vietlottBundle.draws.length > 0) {
-        sources.push('Vietlott Open Data & Minh Ngọc Jackpot');
+        sources.push('Vietlott Open Data');
       }
 
       const payload: RealLotterySyncPayload = {

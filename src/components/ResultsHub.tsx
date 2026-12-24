@@ -203,7 +203,9 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   const [archRegion, setArchRegion] = useState<LotteryRegion | 'ALL'>('ALL');
   const [archStation, setArchStation] = useState<string>('ALL');
   const [archWeekday, setArchWeekday] = useState<number | 'ALL'>('ALL');
-  const [archDateFrom, setArchDateFrom] = useState(mnDates[14] || '');
+  const [archDateFrom, setArchDateFrom] = useState(
+    mnDates[Math.min(14, Math.max(0, mnDates.length - 1))] || ''
+  );
   const [archDateTo, setArchDateTo] = useState(mnDates[0] || '');
   const [archPeriodQuery, setArchPeriodQuery] = useState('');
 

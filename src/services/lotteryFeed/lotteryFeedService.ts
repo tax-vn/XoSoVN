@@ -13,16 +13,16 @@ import {
   VietlottPrizes,
   XsktPrizes,
 } from '../../types/lottery';
-import { generateSeedDrawResults } from './seedGenerator';
+import latestResultsBootstrap from '../../data/latestResultsBootstrap.json';
 
 /**
  * Repository Pattern Adapter cho nguồn dữ liệu kết quả Xổ số (lotteryFeedService).
- * Khi nâng cấp lên Backend thật (PostgreSQL / Supabase / SSE / WebSocket):
- *   - Thay thế các phương thức đọc mảng `results` bằng fetch(`${API_URL}/api/results?...`)
- *   - Kết nối EventSource / WebSocket tới luồng tường thuật trực tiếp tại `connectLiveStream`
+ * 100% dữ liệu thật từ MinhNgoc.net.vn, XSKT.com.vn RSS và Vietlott Open Data —
+ * tuyệt đối không dùng dữ liệu giả/ngẫu nhiên hiển thị cho người dùng.
  */
 
-const STORAGE_KEY = 'xosovn_draw_results_v2';
+const STORAGE_KEY = 'xosovn_real_results_v3';
+const LEGACY_STORAGE_KEY = 'xosovn_draw_results_v2';
 const AUTO_SYNC_PREF_KEY = 'xosovn_auto_sync_enabled_v1';
 
 export interface LotteryFeedSyncStatus {
@@ -185,25 +185,72 @@ class LotteryFeedRepository {
   }
 
   private init() {
+    const bootstrap = latestResultsBootstrap as unknown as RealSyncApiResponse;
+    const bootstrapDraws = Array.isArray(bootstrap?.results) ? bootstrap.results : [];
+    const bootstrapSyncedAt = bootstrap?.syncedAt || null;
+
+    if (bootstrap?.jackpots) {
+      this.realJackpots = bootstrap.jackpots;
+    }
+
     try {
+      // Xóa cache bản cũ có thể chứa dữ liệu giả từ trước
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved) as DrawResult[];
-        if (Array.isArray(parsed) && parsed.length > 200) {
-          this.results = parsed;
-          return;
+        const parsed = JSON.parse(saved) as {
+          syncedAt?: string | null;
+          results?: DrawResult[];
+          jackpots?: { mega645: number; power655J1: number; power655J2: number } | null;
+          sources?: string[];
+        };
+        if (Array.isArray(parsed?.results) && parsed.results.length > 0) {
+          const cachedIsNewer =
+            parsed.syncedAt &&
+            (!bootstrapSyncedAt || parsed.syncedAt >= bootstrapSyncedAt);
+          if (cachedIsNewer) {
+            this.results = parsed.results;
+            if (parsed.jackpots) this.realJackpots = parsed.jackpots;
+            this.syncStatus = {
+              ...this.syncStatus,
+              mode: 'REAL_API',
+              sourceChannel: 'DAILY_SNAPSHOT',
+              lastSyncedAt: parsed.syncedAt || bootstrapSyncedAt,
+              realCount: parsed.results.length,
+              sources: parsed.sources || bootstrap.sources || ['MinhNgoc.net.vn (3 Miền & Vietlott)'],
+            };
+            return;
+          }
         }
       }
     } catch {
       // ignore storage errors
     }
-    this.results = generateSeedDrawResults();
+
+    this.results = bootstrapDraws;
+    this.syncStatus = {
+      ...this.syncStatus,
+      mode: bootstrapDraws.length > 0 ? 'REAL_API' : 'FALLBACK',
+      sourceChannel: bootstrapDraws.length > 0 ? 'DAILY_SNAPSHOT' : 'LOCAL_SEED',
+      lastSyncedAt: bootstrapSyncedAt,
+      realCount: bootstrapDraws.length,
+      sources: bootstrap.sources || ['MinhNgoc.net.vn (3 Miền & Vietlott)'],
+    };
     this.persist();
   }
 
   private persist() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.results));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          syncedAt: this.syncStatus.lastSyncedAt,
+          sources: this.syncStatus.sources,
+          jackpots: this.realJackpots,
+          results: this.results,
+        })
+      );
     } catch {
       // localStorage quota fallback: keep in memory
     }

@@ -3,6 +3,14 @@ name: Deploy XoSoVN to GitHub Pages
 on:
   push:
     branches: ["main"]
+  schedule:
+    # Tự động lấy kết quả xổ số thật & cập nhật web 3 lần mỗi ngày theo giờ Việt Nam (UTC+7):
+    # - 16:45 VN (09:45 UTC): Sau kỳ quay XSKT Miền Nam
+    # - 17:45 VN (10:45 UTC): Sau kỳ quay XSKT Miền Trung
+    # - 18:45 VN (11:45 UTC): Sau kỳ quay XSKT Miền Bắc & Vietlott
+    - cron: "45 9 * * *"
+    - cron: "45 10 * * *"
+    - cron: "45 11 * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +36,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Auto-sync daily Vietnamese lottery results (XSKT 3 Miền & Vietlott)
+        run: npm run sync:daily || echo "Warning: Upstream sync skipped, keeping cached snapshot"
 
       - name: Build Vite production bundle
         env:

@@ -23,14 +23,56 @@ import { generateSeedDrawResults } from './seedGenerator';
  */
 
 const STORAGE_KEY = 'xosovn_draw_results_v2';
+const AUTO_SYNC_PREF_KEY = 'xosovn_auto_sync_enabled_v1';
 
 export interface LotteryFeedSyncStatus {
   mode: 'REAL_API' | 'FALLBACK';
+  sourceChannel: 'LIVE_SERVER' | 'DAILY_SNAPSHOT' | 'LOCAL_SEED';
   syncing: boolean;
+  autoSyncEnabled: boolean;
   lastSyncedAt: string | null;
+  nextAutoSyncAt: string | null;
   realCount: number;
   sources: string[];
   error: string | null;
+}
+
+export interface ServerAutoSyncRunLog {
+  id: string;
+  at: string;
+  trigger: 'STARTUP' | 'SCHEDULED' | 'MANUAL';
+  ok: boolean;
+  total: number;
+  mb: number;
+  mn: number;
+  mt: number;
+  vietlott: number;
+  durationMs: number;
+  error?: string;
+}
+
+export interface ServerDailySlotStatus {
+  id: 'MN' | 'MT' | 'VIETLOTT' | 'MB';
+  label: string;
+  scheduleTimeVn: string;
+  cronWindowVn: string;
+  todayCompleted: boolean;
+  todayCount: number;
+}
+
+export interface ServerAutoSyncStatus {
+  enabled: boolean;
+  timezone: string;
+  todayDateVn: string;
+  inLiveWindow: boolean;
+  currentWindowLabel: string;
+  currentIntervalSeconds: number;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  snapshotUpdatedAt: string | null;
+  totalRuns: number;
+  slots: ServerDailySlotStatus[];
+  recentLogs: ServerAutoSyncRunLog[];
 }
 
 interface RealSyncApiResponse {
@@ -47,14 +89,28 @@ interface RealSyncApiResponse {
   error?: string;
 }
 
+function isVietnamLiveDrawWindow(nowVn = getVietnamNow()): boolean {
+  const mins = nowVn.getHours() * 60 + nowVn.getMinutes();
+  return (
+    (mins >= 16 * 60 + 10 && mins <= 16 * 60 + 50) ||
+    (mins >= 17 * 60 + 10 && mins <= 17 * 60 + 50) ||
+    (mins >= 17 * 60 + 58 && mins <= 18 * 60 + 55)
+  );
+}
+
 class LotteryFeedRepository {
   private results: DrawResult[] = [];
   private listeners: Set<() => void> = new Set();
   private realJackpots: { mega645: number; power655J1: number; power655J2: number } | null = null;
+  private autoSyncTimer: number | null = null;
+  private lastVisibilitySyncMs = 0;
   private syncStatus: LotteryFeedSyncStatus = {
     mode: 'FALLBACK',
+    sourceChannel: 'LOCAL_SEED',
     syncing: false,
+    autoSyncEnabled: true,
     lastSyncedAt: null,
+    nextAutoSyncAt: null,
     realCount: 0,
     sources: [],
     error: null,
@@ -64,15 +120,68 @@ class LotteryFeedRepository {
   constructor() {
     this.init();
     if (typeof window !== 'undefined') {
-      void this.syncRealResults(false);
-      // Tự động cập nhật mỗi 60 giây trong khung giờ quay thưởng (16:00 - 19:00 giờ VN)
-      window.setInterval(() => {
-        const vnHour = getVietnamNow().getHours();
-        if (vnHour >= 16 && vnHour <= 19) {
+      const savedPref = localStorage.getItem(AUTO_SYNC_PREF_KEY);
+      if (savedPref === 'false') {
+        this.syncStatus.autoSyncEnabled = false;
+      }
+
+      void this.syncRealResults(false).finally(() => {
+        this.scheduleNextClientAutoSync();
+      });
+
+      // Tự động kiểm tra lại khi người dùng quay lại tab hoặc có mạng trở lại
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.syncStatus.autoSyncEnabled) {
+          const now = Date.now();
+          if (now - this.lastVisibilitySyncMs > 120_000) {
+            this.lastVisibilitySyncMs = now;
+            void this.syncRealResults(false);
+          }
+        }
+      });
+
+      window.addEventListener('online', () => {
+        if (this.syncStatus.autoSyncEnabled) {
           void this.syncRealResults(false);
         }
-      }, 60_000);
+      });
     }
+  }
+
+  private scheduleNextClientAutoSync() {
+    if (typeof window === 'undefined') return;
+    if (this.autoSyncTimer !== null) {
+      window.clearTimeout(this.autoSyncTimer);
+      this.autoSyncTimer = null;
+    }
+    if (!this.syncStatus.autoSyncEnabled) {
+      this.syncStatus = { ...this.syncStatus, nextAutoSyncAt: null };
+      this.notify();
+      return;
+    }
+
+    const intervalMs = isVietnamLiveDrawWindow() ? 60_000 : 15 * 60_000;
+    this.syncStatus = {
+      ...this.syncStatus,
+      nextAutoSyncAt: new Date(Date.now() + intervalMs).toISOString(),
+    };
+    this.notify();
+
+    this.autoSyncTimer = window.setTimeout(() => {
+      void this.syncRealResults(false).finally(() => {
+        this.scheduleNextClientAutoSync();
+      });
+    }, intervalMs);
+  }
+
+  setAutoSyncEnabled(enabled: boolean) {
+    this.syncStatus = { ...this.syncStatus, autoSyncEnabled: enabled };
+    try {
+      localStorage.setItem(AUTO_SYNC_PREF_KEY, String(enabled));
+    } catch {
+      // ignore storage errors
+    }
+    this.scheduleNextClientAutoSync();
   }
 
   private init() {
@@ -151,19 +260,45 @@ class LotteryFeedRepository {
     this.persist();
   }
 
+  private async tryFetchPayload(
+    url: string
+  ): Promise<RealSyncApiResponse | null> {
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) return null;
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json') && !url.includes('.json')) {
+        return null;
+      }
+      const data = (await resp.json()) as RealSyncApiResponse;
+      if (data && data.ok && Array.isArray(data.results) && data.results.length > 0) {
+        return data;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   async syncRealResults(forceRefresh = false): Promise<{ ok: boolean; count: number; error?: string }> {
     this.syncStatus = { ...this.syncStatus, syncing: true, error: null };
     this.notify();
 
     try {
-      const url = forceRefresh ? '/api/lottery/sync?refresh=1' : '/api/lottery/sync';
-      const resp = await fetch(url, { cache: 'no-store' });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
+      // 1. Ưu tiên cổng API máy chủ thời gian thực
+      const liveUrl = forceRefresh ? '/api/lottery/sync?refresh=1' : '/api/lottery/sync';
+      let data = await this.tryFetchPayload(liveUrl);
+      let channel: 'LIVE_SERVER' | 'DAILY_SNAPSHOT' = 'LIVE_SERVER';
+
+      // 2. Dự phòng tự động cho bản tĩnh (GitHub Pages): đọc bản snapshot tự động đồng bộ 3 lần/ngày
+      if (!data) {
+        const snapshotUrl = `./data/latest-results.json?t=${Date.now()}`;
+        data = await this.tryFetchPayload(snapshotUrl);
+        channel = 'DAILY_SNAPSHOT';
       }
-      const data = (await resp.json()) as RealSyncApiResponse;
-      if (!data.ok || !Array.isArray(data.results) || data.results.length === 0) {
-        throw new Error(data.error || 'Chưa nhận được kết quả từ cổng dữ liệu thật.');
+
+      if (!data || !Array.isArray(data.results) || data.results.length === 0) {
+        throw new Error('Chưa nhận được kết quả từ cổng dữ liệu tự động.');
       }
 
       if (data.jackpots) {
@@ -172,7 +307,9 @@ class LotteryFeedRepository {
       this.mergeRealDraws(data.results);
 
       this.syncStatus = {
+        ...this.syncStatus,
         mode: 'REAL_API',
+        sourceChannel: channel,
         syncing: false,
         lastSyncedAt: data.syncedAt || new Date().toISOString(),
         realCount: data.results.length,
@@ -191,6 +328,48 @@ class LotteryFeedRepository {
       };
       this.notify();
       return { ok: false, count: 0, error: message };
+    }
+  }
+
+  async fetchServerAutoSyncStatus(): Promise<ServerAutoSyncStatus | null> {
+    try {
+      const resp = await fetch('/api/lottery/auto-sync/status', { cache: 'no-store' });
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as { ok: boolean; scheduler?: ServerAutoSyncStatus };
+      return data.ok && data.scheduler ? data.scheduler : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async triggerServerAutoSyncNow(): Promise<{
+    ok: boolean;
+    scheduler: ServerAutoSyncStatus | null;
+    error?: string;
+  }> {
+    try {
+      const resp = await fetch('/api/lottery/auto-sync/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = (await resp.json()) as {
+        ok: boolean;
+        scheduler?: ServerAutoSyncStatus;
+        error?: string;
+      };
+      if (resp.ok && data.ok) {
+        await this.syncRealResults(false);
+        return { ok: true, scheduler: data.scheduler || null };
+      }
+      return {
+        ok: false,
+        scheduler: data.scheduler || null,
+        error: data.error || 'Không thể chạy đồng bộ máy chủ lúc này.',
+      };
+    } catch {
+      // Static mode fallback: reload snapshot
+      const res = await this.syncRealResults(true);
+      return { ok: res.ok, scheduler: null, error: res.error };
     }
   }
 

@@ -13,6 +13,7 @@ import {
   getRealLotterySync,
   isAllowedStationCode,
 } from './server/lotteryApiService.ts';
+import { dailyAutoSyncScheduler } from './server/dailyAutoSyncScheduler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,6 +45,40 @@ async function startServer() {
         error: 'Không thể kết nối nguồn kết quả xổ số lúc này. Vui lòng thử lại sau.',
       });
     }
+  });
+
+  // Trạng thái bộ lập lịch tự động lấy kết quả xổ số hàng ngày (UTC+7)
+  app.get('/api/lottery/auto-sync/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      scheduler: dailyAutoSyncScheduler.getStatus(),
+    });
+  });
+
+  const manualSyncCooldowns = new Map<string, number>();
+
+  app.post('/api/lottery/auto-sync/run', async (req, res) => {
+    const callerKey = String(req.ip || req.headers['x-forwarded-for'] || 'local').slice(0, 64);
+    const nowMs = Date.now();
+    const lastMs = manualSyncCooldowns.get(callerKey) || 0;
+    if (nowMs - lastMs < 15_000) {
+      res.status(429).json({
+        ok: false,
+        error: 'Vui lòng chờ 15 giây trước khi kích hoạt đồng bộ thủ công lần tiếp theo.',
+        scheduler: dailyAutoSyncScheduler.getStatus(),
+      });
+      return;
+    }
+    manualSyncCooldowns.set(callerKey, nowMs);
+
+    const outcome = await dailyAutoSyncScheduler.runCycle('MANUAL');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(outcome.ok ? 200 : 502).json({
+      ok: outcome.ok,
+      log: outcome.log,
+      scheduler: dailyAutoSyncScheduler.getStatus(),
+    });
   });
 
   app.get('/api/lottery/station/:code', async (req, res) => {
@@ -183,6 +218,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`XoSoVN Live & Smart server running on http://0.0.0.0:${PORT}`);
+    dailyAutoSyncScheduler.start();
   });
 }
 

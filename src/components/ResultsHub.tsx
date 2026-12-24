@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  CalendarClock,
   CheckCircle2,
   Copy,
   Crown,
@@ -39,6 +40,7 @@ import {
 } from '../types/lottery';
 import { exportToExcelXls } from '../utils/excelExport';
 import { AdSlotBanner } from './common/AdSlotBanner';
+import { AutoSyncStatusModal } from './common/AutoSyncStatusModal';
 import { showToast } from '../services/toastService';
 
 export type ResultsSubTab = 'MN' | 'MT' | 'MB' | 'VIETLOTT' | 'CHECKER' | 'ARCHIVE';
@@ -107,6 +109,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   const [viewMode, setViewMode] = useState<NumberViewMode>('FULL');
   const [vietlottSub, setVietlottSub] = useState<'MEGA_645' | 'POWER_655' | 'MAX_3D' | 'KENO'>('POWER_655');
   const [feedTick, setFeedTick] = useState(0);
+  const [showAutoSyncModal, setShowAutoSyncModal] = useState(false);
 
   useEffect(() => {
     if (!externalJump) return;
@@ -737,6 +740,23 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
           <button
             type="button"
+            onClick={() => setShowAutoSyncModal(true)}
+            title="Xem lịch tự động lấy kết quả xổ số hàng ngày"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <CalendarClock
+              className={`w-3.5 h-3.5 ${
+                syncStatus.autoSyncEnabled
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-400'
+              }`}
+            />
+            <span className="hidden sm:inline">Tự động hàng ngày</span>
+            <span className="sm:hidden">Tự động</span>
+          </button>
+
+          <button
+            type="button"
             disabled={syncStatus.syncing}
             onClick={async () => {
               await lotteryFeedService.syncRealResults(true);
@@ -754,6 +774,11 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           </button>
         </div>
       </div>
+
+      <AutoSyncStatusModal
+        open={showAutoSyncModal}
+        onClose={() => setShowAutoSyncModal(false)}
+      />
 
       {/* TAB 1, 2, 3: XSKT 3 MIỀN */}
       {activeTab === 'MN' && renderMultiStationTable(mnDraws, 'XSKT Miền Nam')}

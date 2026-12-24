@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'xosovn-pwa-v1';
+const CACHE_VERSION = 'xosovn-pwa-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -42,8 +42,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for API requests & live lottery sync
-  if (url.pathname.includes('/api/')) {
+  // Network-first for API requests & latest live results snapshot
+  if (
+    url.pathname.includes('/api/') ||
+    url.pathname.endsWith('/data/latest-results.json')
+  ) {
     event.respondWith(
       fetch(req)
         .then((res) => {

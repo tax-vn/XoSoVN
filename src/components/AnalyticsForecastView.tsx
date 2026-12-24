@@ -366,11 +366,11 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
             </div>
           )}
 
-          <div>
+          <div className={isXskt ? '' : 'sm:col-span-2 lg:col-span-2'}>
             <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
               Biên độ thống kê
             </label>
-            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto no-scrollbar">
               {(
                 [
                   { val: 30, label: '30 kỳ' },
@@ -384,7 +384,7 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
                   key={opt.val}
                   type="button"
                   onClick={() => setPeriodLimit(opt.val)}
-                  className={`flex-1 py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-md transition-colors tabular-nums whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 min-w-fit py-1.5 px-2 text-xs font-semibold rounded-md transition-colors tabular-nums whitespace-nowrap cursor-pointer ${
                     periodLimit === opt.val
                       ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -400,7 +400,9 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
               <span>
                 Mẫu thực tế:{' '}
-                <strong className="text-slate-900 dark:text-white">{rawDraws.length} kỳ</strong>
+                <strong className="text-slate-900 dark:text-white">
+                  {rawDraws.length.toLocaleString('vi-VN')} kỳ
+                </strong>
               </span>
               {rawDraws.length > 0 && (
                 <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">

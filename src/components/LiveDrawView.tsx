@@ -609,7 +609,7 @@ export const LiveDrawView: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
           <button
             type="button"
             onClick={() => setSoundEnabled((s) => !s)}
@@ -712,8 +712,8 @@ export const LiveDrawView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-center border-collapse min-w-[440px]">
                 <thead>
-                  <tr className="bg-slate-100/70 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
-                    <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">
+                  <tr className="bg-slate-100/95 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
+                    <th className="sticky left-0 z-10 bg-slate-100 dark:bg-slate-800 py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">
                       Giải
                     </th>
                     {regionalBundle.stations.map((st) => {
@@ -744,10 +744,10 @@ export const LiveDrawView: React.FC = () => {
                       className={row.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}
                     >
                       <td
-                        className={`py-2 px-3 text-left text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
+                        className={`sticky left-0 z-10 py-2 px-3 text-left text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
                           row.isSpecial
-                            ? 'text-red-700 dark:text-red-400'
-                            : 'text-slate-600 dark:text-slate-400'
+                            ? 'bg-amber-50 dark:bg-slate-900 text-red-700 dark:text-red-400'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         {row.label}

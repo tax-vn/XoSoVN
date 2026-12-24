@@ -355,8 +355,8 @@ export default function App() {
 
       {/* MAIN CONTENT COLUMN */}
       <div className="flex-1 lg:pl-[256px] flex flex-col min-w-0">
-        {/* TOP HEADER (Compact 52px on mobile, 64px on desktop — crisp 3 zones) */}
-        <header className="sticky top-0 z-30 h-13 lg:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        {/* TOP HEADER (56px on mobile, 64px on desktop — crisp 3 zones) */}
+        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setActiveView('RESULTS')}
@@ -412,39 +412,46 @@ export default function App() {
               </button>
 
               {showNotiDropdown && (
-                <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-auto sm:mt-2 sm:w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl z-50 overflow-hidden">
-                  <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
-                    <span>Thông báo ({notifications.length})</span>
-                    <button
-                      onClick={() => setShowNotiDropdown(false)}
-                      className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium cursor-pointer"
-                    >
-                      Đóng
-                    </button>
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    aria-hidden="true"
+                    onClick={() => setShowNotiDropdown(false)}
+                  />
+                  <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-15 sm:top-auto sm:mt-2 sm:w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xl z-50 overflow-hidden">
+                    <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                      <span>Thông báo ({notifications.length})</span>
+                      <button
+                        onClick={() => setShowNotiDropdown(false)}
+                        className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium cursor-pointer"
+                      >
+                        Đóng
+                      </button>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <p className="p-4 text-xs text-slate-400 text-center">
+                          Chưa có thông báo mới.
+                        </p>
+                      ) : (
+                        notifications.slice(0, 10).map((n) => (
+                          <div
+                            key={n.id}
+                            className="p-3 text-xs space-y-0.5 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                          >
+                            <p className="font-bold text-slate-900 dark:text-slate-100">{n.title}</p>
+                            <p className="text-slate-600 dark:text-slate-400 leading-snug">
+                              {n.message}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              {new Date(n.created_at).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <p className="p-4 text-xs text-slate-400 text-center">
-                        Chưa có thông báo mới.
-                      </p>
-                    ) : (
-                      notifications.slice(0, 10).map((n) => (
-                        <div
-                          key={n.id}
-                          className="p-3 text-xs space-y-0.5 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                        >
-                          <p className="font-bold text-slate-900 dark:text-slate-100">{n.title}</p>
-                          <p className="text-slate-600 dark:text-slate-400 leading-snug">
-                            {n.message}
-                          </p>
-                          <p className="text-[10px] text-slate-400 font-mono">
-                            {new Date(n.created_at).toLocaleString('vi-VN')}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
+                </>
               )}
             </div>
 
@@ -547,7 +554,7 @@ export default function App() {
         <footer className="hidden lg:block border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-3.5 text-xs text-slate-500 dark:text-slate-400">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
             <span>
-              © 2027 XoSoVN Live &amp; Smart · Tổng hợp kết quả XSKT 3 miền &amp; Vietlott trực tuyến
+              © 2026 XoSoVN Live &amp; Smart · Tổng hợp kết quả XSKT 3 miền &amp; Vietlott trực tuyến
             </span>
             <span className="tabular-nums">
               {isCloudMode ? 'Đồng bộ Firebase Cloud' : 'Lưu trữ cục bộ trên thiết bị'}
@@ -556,29 +563,44 @@ export default function App() {
         </footer>
       </div>
 
-      {/* MOBILE FIXED BOTTOM TAB BAR (60px compact thumb navigation) */}
+      {/* MOBILE FIXED BOTTOM TAB BAR (64px ergonomic thumb navigation) */}
       <nav
         aria-label="Điều hướng di động"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
       >
-        <div className="grid grid-cols-5 h-15">
+        <div className="grid grid-cols-5 h-16">
           {navItems.map((tab) => {
             const Icon = tab.icon;
             const active = activeView === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   if (tab.id === 'PRO_ACCOUNT') setAccountInitialTab('ACCOUNT');
                   setActiveView(tab.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center min-h-[48px] transition-colors cursor-pointer ${
                   active ? 'text-brand' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-semibold mt-0.5 tracking-tight whitespace-nowrap">
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-brand"
+                  />
+                )}
+                <span className="relative">
+                  <Icon className="w-5 h-5" />
+                  {tab.id === 'TICKET_BOOK' && savedTicketsCount > 0 && (
+                    <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-brand text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                      {savedTicketsCount > 9 ? '9+' : savedTicketsCount}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] font-semibold mt-1 tracking-tight whitespace-nowrap">
                   {tab.shortLabel}
                 </span>
               </button>

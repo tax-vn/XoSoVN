@@ -208,6 +208,11 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   );
   const [archDateTo, setArchDateTo] = useState(mnDates[0] || '');
   const [archPeriodQuery, setArchPeriodQuery] = useState('');
+  const [archVisibleCount, setArchVisibleCount] = useState(50);
+
+  useEffect(() => {
+    setArchVisibleCount(50);
+  }, [archRegion, archStation, archWeekday, archDateFrom, archDateTo, archPeriodQuery]);
 
   const mnDraws = useMemo(
     () => lotteryFeedService.getXsktByRegionAndDate('MN', selectedMnDate),
@@ -263,24 +268,32 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
     setCheckerResults(evaluated);
   };
 
-  const archiveRows = useMemo(
+  const totalStoredDraws = useMemo(
+    () => lotteryFeedService.getAllResults().length,
+    [feedTick]
+  );
+
+  const archiveMatches = useMemo(
     () =>
-      lotteryFeedService
-        .queryArchive({
-          region: archRegion,
-          stationCode: archStation,
-          weekday: archWeekday,
-          dateFrom: archDateFrom,
-          dateTo: archDateTo,
-          periodQuery: archPeriodQuery,
-        })
-        .slice(0, 80),
+      lotteryFeedService.queryArchive({
+        region: archRegion,
+        stationCode: archStation,
+        weekday: archWeekday,
+        dateFrom: archDateFrom,
+        dateTo: archDateTo,
+        periodQuery: archPeriodQuery,
+      }),
     [archRegion, archStation, archWeekday, archDateFrom, archDateTo, archPeriodQuery, feedTick]
+  );
+
+  const archiveRows = useMemo(
+    () => archiveMatches.slice(0, archVisibleCount),
+    [archiveMatches, archVisibleCount]
   );
 
   const buildArchiveExportData = () => {
     const headers = ['Ngày mở thưởng', 'Thứ', 'Khu vực', 'Đài / Sản phẩm', 'Mã kỳ', 'Giải ĐB / Bộ số chính', 'Jackpot 1'];
-    const rows = archiveRows.map((r) => {
+    const rows = archiveMatches.map((r) => {
       const wd = WEEKDAY_LABELS[new Date(`${r.draw_date}T12:00:00+07:00`).getDay()];
       let mainVal = '';
       if (r.region === 'VIETLOTT') {
@@ -411,8 +424,10 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-center border-collapse min-w-[500px]">
               <thead>
-                <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
-                  <th className="py-2.5 px-3 w-20 sm:w-24 border-r border-slate-200 dark:border-slate-700 text-left">Giải</th>
+                <tr className="bg-slate-100/95 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <th className="sticky left-0 z-10 bg-slate-100 dark:bg-slate-800 py-2.5 px-3 w-20 sm:w-24 border-r border-slate-200 dark:border-slate-700 text-left">
+                    Giải
+                  </th>
                   {draws.map((d) => (
                     <th key={d.id} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700">
                       <span className="text-slate-900 dark:text-white text-sm">{d.station_name}</span>
@@ -434,8 +449,10 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     }
                   >
                     <td
-                      className={`py-2.5 px-3 border-r border-slate-200 dark:border-slate-800 text-left text-xs font-semibold ${
-                        tier.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
+                      className={`sticky left-0 z-10 py-2.5 px-3 border-r border-slate-200 dark:border-slate-800 text-left text-xs font-semibold ${
+                        tier.isSpecial
+                          ? 'bg-amber-50 dark:bg-slate-900 text-red-700 dark:text-red-400'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {tier.label}
@@ -1176,8 +1193,8 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  Kho lưu trữ kết quả lịch sử (65+ kỳ dữ liệu)
+                <h2 className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
+                  Kho lưu trữ kết quả lịch sử ({totalStoredDraws.toLocaleString('vi-VN')} kỳ từ 01/01/2025)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Lọc theo khoảng ngày, thứ trong tuần, nhà đài hoặc mã kỳ quay Vietlott và xuất CSV/Excel.
@@ -1186,14 +1203,14 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   onClick={handleExportArchiveCsv}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Xuất CSV ({archiveRows.length})
+                  Xuất CSV ({archiveMatches.length.toLocaleString('vi-VN')})
                 </button>
                 <button
                   onClick={handleExportArchiveExcel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
                   Xuất Excel (.xls)
@@ -1202,7 +1219,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
               <select
                 value={archRegion}
                 onChange={(e) => {
@@ -1329,6 +1346,25 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+            <span>
+              Đang hiển thị{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {archiveRows.length.toLocaleString('vi-VN')}
+              </strong>{' '}
+              / {archiveMatches.length.toLocaleString('vi-VN')} kỳ khớp bộ lọc
+            </span>
+            {archiveRows.length < archiveMatches.length && (
+              <button
+                type="button"
+                onClick={() => setArchVisibleCount((c) => c + 50)}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Xem thêm 50 kỳ
+              </button>
+            )}
           </div>
         </div>
       )}

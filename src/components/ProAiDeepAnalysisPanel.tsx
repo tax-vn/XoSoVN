@@ -15,6 +15,7 @@ import { formatDateISO, formatDateVN, getVietnamNow } from '../constants/lottery
 import { ticketBookService } from '../services/ticketBookService/ticketBookService';
 import { GameType, PRIMARY_ADMIN_EMAIL } from '../types/lottery';
 import { exportToExcelXls } from '../utils/excelExport';
+import { apiUrl, isWorkerApiConfigured } from '../config/apiConfig';
 
 export type AiFocusMode =
   | 'COMPREHENSIVE'
@@ -138,7 +139,7 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
 
     try {
       const authHeader = await ticketBookService.getIdTokenHeader();
-      const resp = await fetch('/api/ai/deep-analysis', {
+      const resp = await fetch(apiUrl('/api/ai/deep-analysis'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -158,6 +159,11 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
 
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.ok || !data?.report) {
+        if (resp.status === 404 && !isWorkerApiConfigured()) {
+          throw new Error(
+            'Chưa kết nối Cloudflare Worker cho bản GitHub Pages. Quản trị viên cần triển khai Worker trong thư mục cloudflare-worker và cấu hình biến VITE_API_BASE_URL trên GitHub.'
+          );
+        }
         throw new Error(
           data?.error || `Máy chủ phân tích AI phản hồi lỗi (HTTP ${resp.status}).`
         );

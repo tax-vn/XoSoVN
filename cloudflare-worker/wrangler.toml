@@ -1,0 +1,13 @@
+name = "xosovn-live-worker"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Danh sách domain được phép gọi API (phân cách bằng dấu phẩy, không có dấu / ở cuối)
+ALLOWED_ORIGINS = "https://tax-vn.github.io,http://localhost:3000,http://localhost:5173"
+
+[triggers]
+# Tự động làm mới bộ đệm kết quả trực tiếp mỗi 2 phút trong khung giờ quay thưởng VN:
+# 09:00–11:59 UTC = 16:00–18:59 giờ Việt Nam (Miền Nam 16:15, Miền Trung 17:15, Vietlott 18:00, Miền Bắc 18:15)
+crons = ["*/2 9-11 * * *"]

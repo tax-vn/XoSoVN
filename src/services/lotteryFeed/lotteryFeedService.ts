@@ -14,6 +14,7 @@ import {
   XsktPrizes,
 } from '../../types/lottery';
 import latestResultsBootstrap from '../../data/latestResultsBootstrap.json';
+import { apiUrl, isWorkerApiConfigured } from '../../config/apiConfig';
 
 /**
  * Repository Pattern Adapter cho nguồn dữ liệu kết quả Xổ số (lotteryFeedService).
@@ -28,6 +29,7 @@ const AUTO_SYNC_PREF_KEY = 'xosovn_auto_sync_enabled_v1';
 export interface LotteryFeedSyncStatus {
   mode: 'REAL_API' | 'FALLBACK';
   sourceChannel: 'LIVE_SERVER' | 'DAILY_SNAPSHOT' | 'LOCAL_SEED';
+  runtime?: 'cloudflare-worker' | 'express' | null;
   syncing: boolean;
   autoSyncEnabled: boolean;
   lastSyncedAt: string | null;
@@ -62,6 +64,7 @@ export interface ServerDailySlotStatus {
 
 export interface ServerAutoSyncStatus {
   enabled: boolean;
+  runtime?: 'cloudflare-worker' | 'express';
   timezone: string;
   todayDateVn: string;
   inLiveWindow: boolean;
@@ -77,6 +80,7 @@ export interface ServerAutoSyncStatus {
 
 interface RealSyncApiResponse {
   ok: boolean;
+  runtime?: 'cloudflare-worker' | 'express';
   syncedAt: string;
   cached?: boolean;
   sources?: string[];
@@ -160,7 +164,13 @@ class LotteryFeedRepository {
       return;
     }
 
-    const intervalMs = isVietnamLiveDrawWindow() ? 60_000 : 15 * 60_000;
+    const hasLiveBackend =
+      this.syncStatus.sourceChannel === 'LIVE_SERVER' || isWorkerApiConfigured();
+    const intervalMs = isVietnamLiveDrawWindow()
+      ? hasLiveBackend
+        ? 30_000
+        : 60_000
+      : 15 * 60_000;
     this.syncStatus = {
       ...this.syncStatus,
       nextAutoSyncAt: new Date(Date.now() + intervalMs).toISOString(),
@@ -332,16 +342,25 @@ class LotteryFeedRepository {
     this.notify();
 
     try {
-      // 1. Ưu tiên cổng API máy chủ thời gian thực
-      const liveUrl = forceRefresh ? '/api/lottery/sync?refresh=1' : '/api/lottery/sync';
+      // 1. Ưu tiên cổng API thời gian thực (Cloudflare Worker hoặc máy chủ Express)
+      const liveUrl = apiUrl(forceRefresh ? '/api/lottery/sync?refresh=1' : '/api/lottery/sync');
       let data = await this.tryFetchPayload(liveUrl);
       let channel: 'LIVE_SERVER' | 'DAILY_SNAPSHOT' = 'LIVE_SERVER';
+      let detectedRuntime: 'cloudflare-worker' | 'express' | null =
+        data?.runtime === 'cloudflare-worker'
+          ? 'cloudflare-worker'
+          : data
+          ? isWorkerApiConfigured()
+            ? 'cloudflare-worker'
+            : 'express'
+          : null;
 
       // 2. Dự phòng tự động cho bản tĩnh (GitHub Pages): đọc bản snapshot tự động đồng bộ 3 lần/ngày
       if (!data) {
         const snapshotUrl = `./data/latest-results.json?t=${Date.now()}`;
         data = await this.tryFetchPayload(snapshotUrl);
         channel = 'DAILY_SNAPSHOT';
+        detectedRuntime = null;
       }
 
       if (!data || !Array.isArray(data.results) || data.results.length === 0) {
@@ -357,10 +376,11 @@ class LotteryFeedRepository {
         ...this.syncStatus,
         mode: 'REAL_API',
         sourceChannel: channel,
+        runtime: detectedRuntime,
         syncing: false,
         lastSyncedAt: data.syncedAt || new Date().toISOString(),
         realCount: data.results.length,
-        sources: data.sources || ['XSKT 3 Miền RSS', 'Vietlott Open Data'],
+        sources: data.sources || ['MinhNgoc.net.vn (3 Miền & Vietlott)', 'Vietlott Open Data'],
         error: null,
       };
       this.notify();
@@ -380,7 +400,7 @@ class LotteryFeedRepository {
 
   async fetchServerAutoSyncStatus(): Promise<ServerAutoSyncStatus | null> {
     try {
-      const resp = await fetch('/api/lottery/auto-sync/status', { cache: 'no-store' });
+      const resp = await fetch(apiUrl('/api/lottery/auto-sync/status'), { cache: 'no-store' });
       if (!resp.ok) return null;
       const data = (await resp.json()) as { ok: boolean; scheduler?: ServerAutoSyncStatus };
       return data.ok && data.scheduler ? data.scheduler : null;
@@ -395,7 +415,7 @@ class LotteryFeedRepository {
     error?: string;
   }> {
     try {
-      const resp = await fetch('/api/lottery/auto-sync/run', {
+      const resp = await fetch(apiUrl('/api/lottery/auto-sync/run'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
@@ -426,7 +446,7 @@ class LotteryFeedRepository {
     this.loadedStations.add(clean);
 
     try {
-      const resp = await fetch(`/api/lottery/station/${encodeURIComponent(clean)}`);
+      const resp = await fetch(apiUrl(`/api/lottery/station/${encodeURIComponent(clean)}`));
       if (!resp.ok) return;
       const data = (await resp.json()) as { ok: boolean; results?: DrawResult[] };
       if (data.ok && Array.isArray(data.results) && data.results.length > 0) {

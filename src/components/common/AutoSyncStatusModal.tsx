@@ -175,7 +175,10 @@ export const AutoSyncStatusModal: React.FC<AutoSyncStatusModalProps> = ({ open, 
                   <Cloud className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
                 )}
                 <span>
-                  {serverStatus
+                  {serverStatus?.runtime === 'cloudflare-worker' ||
+                  clientStatus.runtime === 'cloudflare-worker'
+                    ? 'Cloudflare Worker (Trực tiếp từng phút)'
+                    : serverStatus
                     ? 'Máy chủ tự động + GitHub Actions'
                     : 'Bản tự động cập nhật hàng ngày'}
                 </span>
@@ -197,7 +200,7 @@ export const AutoSyncStatusModal: React.FC<AutoSyncStatusModalProps> = ({ open, 
                     Tự động làm mới trên trình duyệt
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Cập nhật mỗi 60 giây trong giờ quay và 15 phút ngoài giờ quay.
+                    Cập nhật mỗi 30 giây trong giờ quay trực tiếp và 15 phút ngoài giờ quay.
                   </span>
                 </div>
                 <input

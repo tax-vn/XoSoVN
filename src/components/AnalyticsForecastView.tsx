@@ -74,6 +74,7 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
   const [feedTick, setFeedTick] = useState(0);
 
   useEffect(() => {
+    void lotteryFeedService.loadHistoricalArchive();
     return lotteryFeedService.subscribe(() => setFeedTick((t) => t + 1));
   }, []);
 
@@ -217,16 +218,18 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
     return { topHot: [], topCold: [] };
   }, [isXskt, xsktReport, vietlottReport, rawDraws, backtestSummary]);
 
+  const periodSlug = periodLimit === 0 ? 'tu_2025' : `${periodLimit}ky`;
+
   const handleExportAnalyticsCsv = () => {
     if (isXskt && xsktReport) {
       exportRowsToCsv(
-        `thong_ke_xskt_${domain}_${periodLimit}ky.csv`,
+        `thong_ke_xskt_${domain}_${periodSlug}.csv`,
         ['Số lô tô', 'Số lần xuất hiện', 'Tỷ lệ (%)'],
         xsktReport.frequencies.map((f) => [f.number, f.count, f.percentage])
       );
     } else if (vietlottReport) {
       exportRowsToCsv(
-        `thong_ke_vietlott_${domain}_${periodLimit}ky.csv`,
+        `thong_ke_vietlott_${domain}_${periodSlug}.csv`,
         ['Số bóng', 'Số lần xuất hiện', 'Số kỳ chưa về'],
         vietlottReport.ballFrequencies.map((b) => [b.ball, b.count, b.lastGap])
       );
@@ -240,7 +243,7 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
     }
     if (isXskt && xsktReport) {
       exportToExcelXls(
-        `bao_cao_thong_ke_${domain}_${periodLimit}ky.xls`,
+        `bao_cao_thong_ke_${domain}_${periodSlug}.xls`,
         'ThongKeXSKT',
         ['Số 2 chữ số', 'Số lần xuất hiện', 'Tỷ lệ (%)', 'Kỳ chưa về (Gan)', 'Gan cực đại'],
         xsktReport.frequencies.map((f) => {
@@ -251,7 +254,7 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
       );
     } else if (vietlottReport) {
       exportToExcelXls(
-        `bao_cao_thong_ke_${domain}_${periodLimit}ky.xls`,
+        `bao_cao_thong_ke_${domain}_${periodSlug}.xls`,
         'ThongKeVietlott',
         ['Số bóng', 'Số lần xuất hiện', 'Số kỳ chưa về'],
         vietlottReport.ballFrequencies.map((b) => [b.ball, b.count, b.lastGap]),
@@ -368,17 +371,26 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
               Biên độ thống kê
             </label>
             <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
-              {[30, 60, 100, 365].map((p) => (
+              {(
+                [
+                  { val: 30, label: '30 kỳ' },
+                  { val: 60, label: '60 kỳ' },
+                  { val: 100, label: '100 kỳ' },
+                  { val: 365, label: '365 kỳ' },
+                  { val: 0, label: 'Từ 2025' },
+                ] as const
+              ).map((opt) => (
                 <button
-                  key={p}
-                  onClick={() => setPeriodLimit(p)}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors tabular-nums ${
-                    periodLimit === p
+                  key={opt.val}
+                  type="button"
+                  onClick={() => setPeriodLimit(opt.val)}
+                  className={`flex-1 py-1.5 px-1 text-[11px] sm:text-xs font-semibold rounded-md transition-colors tabular-nums whitespace-nowrap cursor-pointer ${
+                    periodLimit === opt.val
                       ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {p} kỳ
+                  {opt.label}
                 </button>
               ))}
             </div>
@@ -386,8 +398,16 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
 
           <div className="flex flex-col justify-end">
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-              Mẫu thực tế nạp vào:{' '}
-              <strong className="text-slate-900 dark:text-white">{rawDraws.length} kỳ quay</strong>
+              <span>
+                Mẫu thực tế:{' '}
+                <strong className="text-slate-900 dark:text-white">{rawDraws.length} kỳ</strong>
+              </span>
+              {rawDraws.length > 0 && (
+                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {formatDateVN(rawDraws[rawDraws.length - 1].draw_date)} –{' '}
+                  {formatDateVN(rawDraws[0].draw_date)}
+                </span>
+              )}
             </div>
           </div>
         </div>

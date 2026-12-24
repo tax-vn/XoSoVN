@@ -166,7 +166,7 @@ async function startServer() {
       domain,
       domainLabel: String(body.domainLabel || domain).slice(0, 80),
       stationName: String(body.stationName || 'Tổng hợp').slice(0, 80),
-      periodsAnalyzed: Math.max(1, Math.min(500, Number(body.periodsAnalyzed) || 30)),
+      periodsAnalyzed: Math.max(1, Math.min(5000, Number(body.periodsAnalyzed) || 30)),
       focusMode: focusMode as DeepAnalysisRequestPayload['focusMode'],
       customQuestion: body.customQuestion ? String(body.customQuestion).trim().slice(0, 300) : undefined,
       candidateNumbers: body.candidateNumbers
@@ -202,6 +202,8 @@ async function startServer() {
 
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
+
+  app.use('/data', express.static(path.resolve(__dirname, 'public', 'data')));
 
   if (!isProd || !fs.existsSync(distDir)) {
     const vite = await createViteServer({

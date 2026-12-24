@@ -3,7 +3,10 @@ import {
   formatDateISO,
   getVietnamNow,
   MB_PRIZE_VALUES,
+  MB_STATIONS,
   MN_MT_PRIZE_VALUES,
+  MN_STATIONS,
+  MT_STATIONS,
 } from '../../constants/lotterySchedule';
 import {
   DrawResult,
@@ -25,6 +28,111 @@ import { apiUrl, isWorkerApiConfigured } from '../../config/apiConfig';
 const STORAGE_KEY = 'xosovn_real_results_v3';
 const LEGACY_STORAGE_KEY = 'xosovn_draw_results_v2';
 const AUTO_SYNC_PREF_KEY = 'xosovn_auto_sync_enabled_v1';
+const LOCAL_STORAGE_MAX_DRAWS = 350;
+
+const STATION_NAME_BY_CODE = new Map<string, string>(
+  [...MN_STATIONS, ...MT_STATIONS, ...MB_STATIONS].map((s) => [s.code, s.name])
+);
+
+const ARCHIVE_REGIONS: ('MN' | 'MT' | 'MB')[] = ['MN', 'MT', 'MB'];
+const ARCHIVE_XSKT_GAMES: GameType[] = ['XSKT_MN', 'XSKT_MT', 'XSKT_MB'];
+const ARCHIVE_VIETLOTT_GAMES: { gameType: GameType; code: string; name: string }[] = [
+  { gameType: 'MEGA_645', code: 'MEGA645', name: 'Mega 6/45' },
+  { gameType: 'POWER_655', code: 'POWER655', name: 'Power 6/55' },
+  { gameType: 'MAX_3D', code: 'MAX3D', name: 'Max 3D' },
+  { gameType: 'MAX_3D_PRO', code: 'MAX3DPRO', name: 'Max 3D Pro' },
+  { gameType: 'KENO', code: 'KENO', name: 'Keno' },
+];
+
+interface CompactHistoryArchive {
+  version: number;
+  generatedAt: string;
+  fromDate: string;
+  toDate: string;
+  sources?: string[];
+  counts?: { total: number; mn: number; mt: number; mb: number; vietlott: number };
+  xskt?: (string | number)[][];
+  vietlott?: (string | number)[][];
+}
+
+function splitSpaceNums(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  return raw.trim().split(' ').filter(Boolean);
+}
+
+function decodeCompactHistoryArchive(archive: CompactHistoryArchive): DrawResult[] {
+  const decoded: DrawResult[] = [];
+
+  if (Array.isArray(archive.xskt)) {
+    for (const row of archive.xskt) {
+      const regIdx = Number(row[0]);
+      const region = ARCHIVE_REGIONS[regIdx];
+      const gameType = ARCHIVE_XSKT_GAMES[regIdx];
+      if (!region || !gameType) continue;
+      const stationCode = String(row[1] || '');
+      const drawDate = String(row[2] || '');
+      if (!stationCode || !drawDate) continue;
+
+      const prizes: XsktPrizes = {
+        db: splitSpaceNums(row[3]),
+        g1: splitSpaceNums(row[4]),
+        g2: splitSpaceNums(row[5]),
+        g3: splitSpaceNums(row[6]),
+        g4: splitSpaceNums(row[7]),
+        g5: splitSpaceNums(row[8]),
+        g6: splitSpaceNums(row[9]),
+        g7: splitSpaceNums(row[10]),
+      };
+      if (region !== 'MB') {
+        prizes.g8 = splitSpaceNums(row[11]);
+      } else {
+        const syms = splitSpaceNums(row[12]);
+        if (syms.length > 0) prizes.symbols = syms;
+      }
+
+      decoded.push({
+        id: `hist_${region.toLowerCase()}_${stationCode}_${drawDate}`,
+        station_code: stationCode,
+        station_name: STATION_NAME_BY_CODE.get(stationCode) || stationCode,
+        region,
+        game_type: gameType,
+        draw_date: drawDate,
+        draw_period: drawDate,
+        status: 'COMPLETED',
+        prizes_json: prizes,
+        published_at: `${drawDate}T${region === 'MN' ? '16:40' : region === 'MT' ? '17:40' : '18:35'}:00+07:00`,
+      });
+    }
+  }
+
+  if (Array.isArray(archive.vietlott)) {
+    for (const row of archive.vietlott) {
+      const gameIdx = Number(row[0]);
+      const meta = ARCHIVE_VIETLOTT_GAMES[gameIdx];
+      if (!meta) continue;
+      const drawDate = String(row[1] || '');
+      const drawPeriod = String(row[2] || '');
+      const numbers = splitSpaceNums(row[3]);
+      if (!drawDate || !drawPeriod || numbers.length === 0) continue;
+      const specialBall = typeof row[4] === 'string' && row[4].trim() ? row[4].trim() : undefined;
+
+      decoded.push({
+        id: `hist_vl_${meta.code.toLowerCase()}_${drawPeriod.replace(/^#/, '')}`,
+        station_code: meta.code,
+        station_name: meta.name,
+        region: 'VIETLOTT',
+        game_type: meta.gameType,
+        draw_date: drawDate,
+        draw_period: drawPeriod,
+        status: 'COMPLETED',
+        prizes_json: specialBall ? { numbers, specialBall } : { numbers },
+        published_at: `${drawDate}T18:30:00+07:00`,
+      });
+    }
+  }
+
+  return decoded;
+}
 
 export interface LotteryFeedSyncStatus {
   mode: 'REAL_API' | 'FALLBACK';
@@ -37,6 +145,9 @@ export interface LotteryFeedSyncStatus {
   realCount: number;
   sources: string[];
   error: string | null;
+  historyLoaded?: boolean;
+  historyFromDate?: string | null;
+  historyToDate?: string | null;
 }
 
 export interface ServerAutoSyncRunLog {
@@ -129,6 +240,7 @@ class LotteryFeedRepository {
         this.syncStatus.autoSyncEnabled = false;
       }
 
+      void this.loadHistoricalArchive();
       void this.syncRealResults(false).finally(() => {
         this.scheduleNextClientAutoSync();
       });
@@ -252,18 +364,96 @@ class LotteryFeedRepository {
 
   private persist() {
     try {
+      // Chỉ lưu 350 kỳ gần nhất vào localStorage để không bao giờ vượt giới hạn 5MB;
+      // toàn bộ kho lịch sử từ 01/01/2025 được nạp nhanh từ tệp nén /data/history-2025-now.json
+      const recentSubset = [...this.results]
+        .sort((a, b) => (a.draw_date < b.draw_date ? 1 : a.draw_date > b.draw_date ? -1 : 0))
+        .slice(0, LOCAL_STORAGE_MAX_DRAWS);
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
           syncedAt: this.syncStatus.lastSyncedAt,
           sources: this.syncStatus.sources,
           jackpots: this.realJackpots,
-          results: this.results,
+          results: recentSubset,
         })
       );
     } catch {
       // localStorage quota fallback: keep in memory
     }
+  }
+
+  private historyLoadingPromise: Promise<void> | null = null;
+
+  async loadHistoricalArchive(): Promise<void> {
+    if (this.syncStatus.historyLoaded) return;
+    if (this.historyLoadingPromise) return this.historyLoadingPromise;
+
+    this.historyLoadingPromise = (async () => {
+      try {
+        const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+        const candidates = [`${base}data/history-2025-now.json`, './data/history-2025-now.json'];
+        let archive: CompactHistoryArchive | null = null;
+
+        for (const url of candidates) {
+          try {
+            const resp = await fetch(url, { cache: 'default' });
+            if (!resp.ok) continue;
+            const json = (await resp.json()) as CompactHistoryArchive;
+            if (json && (Array.isArray(json.xskt) || Array.isArray(json.vietlott))) {
+              archive = json;
+              break;
+            }
+          } catch {
+            // try next candidate path
+          }
+        }
+
+        if (!archive) return;
+
+        const historicalDraws = decodeCompactHistoryArchive(archive);
+        if (historicalDraws.length === 0) return;
+
+        // Nạp dữ liệu lịch sử bổ sung mà KHÔNG ghi đè các bản ghi mới hơn từ live sync
+        const existingKeys = new Set<string>(
+          this.results.map((r) =>
+            r.region === 'VIETLOTT'
+              ? `${r.station_code}_${r.game_type}_${r.draw_date}_${r.draw_period}`
+              : `${r.region}_${r.station_code}_${r.draw_date}`
+          )
+        );
+
+        const additions: DrawResult[] = [];
+        for (const d of historicalDraws) {
+          const key =
+            d.region === 'VIETLOTT'
+              ? `${d.station_code}_${d.game_type}_${d.draw_date}_${d.draw_period}`
+              : `${d.region}_${d.station_code}_${d.draw_date}`;
+          if (!existingKeys.has(key)) {
+            existingKeys.add(key);
+            additions.push(d);
+          }
+        }
+
+        if (additions.length > 0) {
+          this.results = [...this.results, ...additions];
+        }
+
+        this.syncStatus = {
+          ...this.syncStatus,
+          mode: 'REAL_API',
+          realCount: this.results.length,
+          historyLoaded: true,
+          historyFromDate: archive.fromDate || '2025-01-01',
+          historyToDate: archive.toDate || null,
+        };
+        this.notify();
+      } catch {
+        // ignore archive fetch failure on offline first load
+      }
+    })();
+
+    return this.historyLoadingPromise;
   }
 
   subscribe(fn: () => void): () => void {
@@ -282,34 +472,26 @@ class LotteryFeedRepository {
   private mergeRealDraws(realDraws: DrawResult[]) {
     if (realDraws.length === 0) return;
 
-    // Với các sản phẩm Vietlott đã có lịch sử thật đầy đủ, thay thế hoàn toàn dữ liệu seed
-    const realVietlottGames = new Set<GameType>(
-      realDraws.filter((d) => d.region === 'VIETLOTT').map((d) => d.game_type)
-    );
+    // Thay thế chính xác theo từng kỳ/đài để cập nhật số mới mà vẫn giữ trọn kho lịch sử từ 01/01/2025
+    const incomingXsktKeys = new Set<string>();
+    const incomingExactKeys = new Set<string>();
 
-    // Với XSKT 3 miền, thay thế toàn bộ các ngày (region + draw_date) có kết quả thật từ RSS
-    const realXsktDateKeys = new Set<string>(
-      realDraws
-        .filter((d) => d.region !== 'VIETLOTT')
-        .map((d) => `${d.region}_${d.draw_date}`)
-    );
-
-    const realExactKeys = new Set<string>(
-      realDraws.map((d) => `${d.station_code}_${d.game_type}_${d.draw_date}_${d.draw_period}`)
-    );
+    for (const d of realDraws) {
+      incomingExactKeys.add(`${d.station_code}_${d.game_type}_${d.draw_date}_${d.draw_period}`);
+      if (d.region !== 'VIETLOTT') {
+        incomingXsktKeys.add(`${d.region}_${d.station_code}_${d.draw_date}`);
+      }
+    }
 
     const retained = this.results.filter((existing) => {
-      if (existing.region === 'VIETLOTT' && realVietlottGames.has(existing.game_type)) {
-        return false;
-      }
+      const exactKey = `${existing.station_code}_${existing.game_type}_${existing.draw_date}_${existing.draw_period}`;
+      if (incomingExactKeys.has(exactKey)) return false;
       if (
         existing.region !== 'VIETLOTT' &&
-        realXsktDateKeys.has(`${existing.region}_${existing.draw_date}`)
+        incomingXsktKeys.has(`${existing.region}_${existing.station_code}_${existing.draw_date}`)
       ) {
         return false;
       }
-      const key = `${existing.station_code}_${existing.game_type}_${existing.draw_date}_${existing.draw_period}`;
-      if (realExactKeys.has(key)) return false;
       return true;
     });
 
@@ -379,7 +561,7 @@ class LotteryFeedRepository {
         runtime: detectedRuntime,
         syncing: false,
         lastSyncedAt: data.syncedAt || new Date().toISOString(),
-        realCount: data.results.length,
+        realCount: this.results.length,
         sources: data.sources || ['MinhNgoc.net.vn (3 Miền & Vietlott)', 'Vietlott Open Data'],
         error: null,
       };
@@ -505,20 +687,34 @@ class LotteryFeedRepository {
   }
 
   getByStationHistory(stationCode: string, limit = 65): DrawResult[] {
-    return this.results
-      .filter((r) => r.station_code === stationCode)
-      .sort((a, b) => (a.draw_date < b.draw_date ? 1 : -1))
-      .slice(0, limit);
+    const list = this.results
+      .filter((r) => {
+        if (r.station_code !== stationCode) return false;
+        if (r.region !== 'VIETLOTT') {
+          const p = r.prizes_json as XsktPrizes;
+          return (p.db?.length || 0) + (p.g8?.length || 0) + (p.g7?.length || 0) > 0;
+        }
+        return true;
+      })
+      .sort((a, b) => (a.draw_date < b.draw_date ? 1 : -1));
+    return limit > 0 ? list.slice(0, limit) : list;
   }
 
   getByGameHistory(gameType: GameType, limit = 65): DrawResult[] {
-    return this.results
-      .filter((r) => r.game_type === gameType)
+    const list = this.results
+      .filter((r) => {
+        if (r.game_type !== gameType) return false;
+        if (r.region !== 'VIETLOTT') {
+          const p = r.prizes_json as XsktPrizes;
+          return (p.db?.length || 0) + (p.g8?.length || 0) + (p.g7?.length || 0) > 0;
+        }
+        return true;
+      })
       .sort((a, b) => {
         if (a.draw_date !== b.draw_date) return a.draw_date < b.draw_date ? 1 : -1;
         return a.draw_period < b.draw_period ? 1 : -1;
-      })
-      .slice(0, limit);
+      });
+    return limit > 0 ? list.slice(0, limit) : list;
   }
 
   queryArchive(filters: {

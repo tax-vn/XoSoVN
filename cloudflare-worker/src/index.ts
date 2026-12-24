@@ -452,7 +452,7 @@ export default {
         domain,
         domainLabel: String(body.domainLabel || domain).slice(0, 80),
         stationName: String(body.stationName || 'Tổng hợp').slice(0, 80),
-        periodsAnalyzed: Math.max(1, Math.min(500, Number(body.periodsAnalyzed) || 30)),
+        periodsAnalyzed: Math.max(1, Math.min(5000, Number(body.periodsAnalyzed) || 30)),
         focusMode: focusMode as DeepAnalysisRequestPayload['focusMode'],
         customQuestion: body.customQuestion ? String(body.customQuestion).trim().slice(0, 300) : undefined,
         candidateNumbers: body.candidateNumbers

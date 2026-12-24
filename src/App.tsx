@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -7,24 +7,45 @@ import {
   KeyRound,
   LogOut,
   Radio,
+  Search,
   Ticket,
   Trophy,
 } from 'lucide-react';
-import { AnalyticsForecastView } from './components/AnalyticsForecastView';
 import { AppearancePopover } from './components/common/AppearancePopover';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
+import { PWAInstallButton } from './components/common/PWAInstallButton';
+import { QuickSearchAction, QuickSearchModal } from './components/common/QuickSearchModal';
 import {
   SeasonalEffectsOverlay,
   SeasonalGreetingStrip,
 } from './components/common/SeasonalEffectsOverlay';
-import { LiveDrawView } from './components/LiveDrawView';
-import { MembershipSettingsView } from './components/MembershipSettingsView';
-import { ResultsHub } from './components/ResultsHub';
-import { SavedTicketsView } from './components/SavedTicketsView';
+import { ToastViewport } from './components/common/ToastViewport';
+import { ResultsExternalJump, ResultsHub, ResultsSubTab } from './components/ResultsHub';
+import { TodaySummaryStrip } from './components/TodaySummaryStrip';
 import { formatBillionVND } from './constants/lotterySchedule';
 import { lotteryFeedService } from './services/lotteryFeed/lotteryFeedService';
 import { themeService } from './services/themeService';
+import { showToast } from './services/toastService';
 import { ticketBookService } from './services/ticketBookService/ticketBookService';
 import { GameType } from './types/lottery';
+
+// Code-split heavy secondary views for faster initial load and clean bundle chunks
+const LiveDrawView = lazy(() =>
+  import('./components/LiveDrawView').then((m) => ({ default: m.LiveDrawView }))
+);
+const AnalyticsForecastView = lazy(() =>
+  import('./components/AnalyticsForecastView').then((m) => ({
+    default: m.AnalyticsForecastView,
+  }))
+);
+const SavedTicketsView = lazy(() =>
+  import('./components/SavedTicketsView').then((m) => ({ default: m.SavedTicketsView }))
+);
+const MembershipSettingsView = lazy(() =>
+  import('./components/MembershipSettingsView').then((m) => ({
+    default: m.MembershipSettingsView,
+  }))
+);
 
 type MainView = 'RESULTS' | 'LIVE' | 'ANALYTICS' | 'TICKET_BOOK' | 'PRO_ACCOUNT';
 
@@ -36,13 +57,27 @@ const VIEW_META: Record<MainView, { title: string; shortLabel: string }> = {
   PRO_ACCOUNT: { title: 'Tài khoản, Gói Pro & Quản trị AI', shortLabel: 'Tài khoản' },
 };
 
+const ViewLoadingSkeleton: React.FC = () => (
+  <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Đang tải dữ liệu">
+    <div className="h-14 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="h-32 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+      <div className="h-32 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+      <div className="h-32 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+    </div>
+    <div className="h-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+  </div>
+);
+
 export default function App() {
   const [activeView, setActiveView] = useState<MainView>('RESULTS');
   const [accountInitialTab, setAccountInitialTab] = useState<'ACCOUNT' | 'AI_ADMIN'>('ACCOUNT');
   const [storeTick, setStoreTick] = useState(0);
   const [themeTick, setThemeTick] = useState(0);
   const [showNotiDropdown, setShowNotiDropdown] = useState(false);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [resultsJump, setResultsJump] = useState<ResultsExternalJump | null>(null);
 
   const [ticketBookPrefill, setTicketBookPrefill] = useState<{
     gameType: GameType;
@@ -59,6 +94,18 @@ export default function App() {
       unsub2();
       unsub3();
     };
+  }, []);
+
+  // Global keyboard shortcut: Ctrl+K / Cmd+K opens Quick Search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowQuickSearch((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   void storeTick;
@@ -79,7 +126,10 @@ export default function App() {
 
   const handleQuickGoogleLogin = async () => {
     setGoogleBusy(true);
-    await ticketBookService.signInWithGoogle();
+    const res = await ticketBookService.signInWithGoogle();
+    if (res.ok) {
+      showToast('Đã đăng nhập và đồng bộ Firebase Cloud!', 'success');
+    }
     setGoogleBusy(false);
   };
 
@@ -99,6 +149,39 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const jumpToResultTab = useCallback(
+    (tab: ResultsSubTab, vietlottSub?: 'MEGA_645' | 'POWER_655' | 'MAX_3D' | 'KENO') => {
+      setActiveView('RESULTS');
+      setResultsJump({ tab, vietlottSub, nonce: Date.now() });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleQuickSearchExecute = useCallback(
+    (action: QuickSearchAction) => {
+      if (action.type === 'VIEW' && action.view) {
+        if (action.view === 'PRO_ACCOUNT') setAccountInitialTab('ACCOUNT');
+        setActiveView(action.view);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (action.type === 'RESULT_TAB' && action.resultTab) {
+        jumpToResultTab(action.resultTab, action.vietlottSub);
+        return;
+      }
+      if (action.type === 'TOGGLE_DARK') {
+        const nextMode = themeService.isDarkEffective() ? 'light' : 'dark';
+        themeService.updatePrefs({ themeMode: nextMode });
+        showToast(
+          nextMode === 'dark' ? 'Đã chuyển sang Giao diện Tối' : 'Đã chuyển sang Giao diện Sáng',
+          'info'
+        );
+      }
+    },
+    [jumpToResultTab]
+  );
+
   const navItems: {
     id: MainView;
     label: string;
@@ -117,12 +200,23 @@ export default function App() {
       {/* Hiệu ứng lễ hội Noel / Chúc Năm Mới 2027 (Canvas nhẹ mượt, không cản thao tác) */}
       <SeasonalEffectsOverlay activeTheme={activeSeasonal} />
 
+      {/* Hệ thống thông báo nổi & trạng thái ngoại tuyến */}
+      <ToastViewport />
+      <OfflineIndicator />
+
+      {/* Tìm kiếm nhanh toàn hệ thống (Ctrl+K) */}
+      <QuickSearchModal
+        open={showQuickSearch}
+        onClose={() => setShowQuickSearch(false)}
+        onExecute={handleQuickSearchExecute}
+      />
+
       {/* DESKTOP SIDEBAR (256px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-[256px] lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-30">
         <div className="h-16 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
           <button
             onClick={() => setActiveView('RESULTS')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer"
           >
             <div className="w-8 h-8 rounded-lg bg-brand text-amber-200 font-extrabold text-sm flex items-center justify-center shadow-xs">
               XS
@@ -145,7 +239,7 @@ export default function App() {
                   setActiveView(item.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-brand-soft text-brand'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
@@ -175,7 +269,7 @@ export default function App() {
           {isPrimaryAdmin && (
             <button
               onClick={() => openProPage('AI_ADMIN')}
-              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeView === 'PRO_ACCOUNT' && accountInitialTab === 'AI_ADMIN'
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                   : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30'
@@ -189,7 +283,7 @@ export default function App() {
           )}
         </nav>
 
-        {/* Jackpot trực tiếp + Hạn mức AI + Tài khoản Cloud */}
+        {/* Jackpot trực tiếp + Cài PWA + Hạn mức AI + Tài khoản Cloud */}
         <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/40">
           <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1">
             <div className="flex items-center justify-between">
@@ -206,10 +300,12 @@ export default function App() {
             </div>
           </div>
 
+          <PWAInstallButton />
+
           <button
             type="button"
             onClick={() => openProPage(isPrimaryAdmin ? 'AI_ADMIN' : 'ACCOUNT')}
-            className="w-full py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-400 text-xs font-semibold flex items-center justify-between transition-colors"
+            className="w-full py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-400 text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200 truncate">
               <Crown className={`w-3.5 h-3.5 shrink-0 ${isPro ? 'text-amber-500' : 'text-slate-400'}`} />
@@ -237,7 +333,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void ticketBookService.signOutGoogle()}
-                className="w-full py-1.5 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-1.5 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Đăng xuất
@@ -248,7 +344,7 @@ export default function App() {
               type="button"
               disabled={googleBusy}
               onClick={() => void handleQuickGoogleLogin()}
-              className="w-full py-2 px-2.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 text-xs font-bold flex items-center justify-center gap-1.5 transition-opacity"
+              className="w-full py-2 px-2.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 text-xs font-bold flex items-center justify-center gap-1.5 transition-opacity cursor-pointer"
             >
               <Cloud className="w-3.5 h-3.5 text-amber-300 dark:text-amber-600 shrink-0" />
               {googleBusy ? 'Đang đăng nhập...' : 'Đăng nhập Google'}
@@ -264,7 +360,7 @@ export default function App() {
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={() => setActiveView('RESULTS')}
-              className="lg:hidden w-8 h-8 rounded-lg bg-brand text-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0"
+              className="lg:hidden w-8 h-8 rounded-lg bg-brand text-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-pointer"
               aria-label="Về trang Kết quả"
             >
               XS
@@ -274,7 +370,24 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Nút Tìm kiếm nhanh & Tra cứu số (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setShowQuickSearch(true)}
+              aria-label="Tìm kiếm nhanh (Ctrl+K)"
+              title="Tìm nhanh số, nhà đài hoặc tính năng (Ctrl+K)"
+              className="h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+              <span className="hidden md:inline text-slate-500 dark:text-slate-400">
+                Tra số / đài...
+              </span>
+              <kbd className="hidden lg:inline-block px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700">
+                Ctrl K
+              </kbd>
+            </button>
+
             {/* Bộ nút chỉnh Giao diện + Hiệu ứng Noel / Năm Mới 2027 */}
             <AppearancePopover />
 
@@ -288,7 +401,7 @@ export default function App() {
                   }
                 }}
                 aria-label="Thông báo"
-                className="relative w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="relative w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotis > 0 && (
@@ -304,7 +417,7 @@ export default function App() {
                     <span>Thông báo ({notifications.length})</span>
                     <button
                       onClick={() => setShowNotiDropdown(false)}
-                      className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium"
+                      className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium cursor-pointer"
                     >
                       Đóng
                     </button>
@@ -342,7 +455,7 @@ export default function App() {
                   ? openProPage(isPrimaryAdmin ? 'AI_ADMIN' : 'ACCOUNT')
                   : setActiveView('TICKET_BOOK')
               }
-              className="h-9 px-3 sm:px-3.5 rounded-lg bg-brand text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+              className="h-9 px-3 sm:px-3.5 rounded-lg bg-brand text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
             >
               {activeView === 'TICKET_BOOK' ? (
                 <>
@@ -372,42 +485,62 @@ export default function App() {
           />
 
           {activeView === 'RESULTS' && (
-            <ResultsHub
-              isPro={isPro}
-              onOpenPro={() => openProPage('ACCOUNT')}
-              onSaveToTicketBook={(gameType, stationCode) =>
-                navigateToTicketBookWithPrefill({ gameType, stationCode })
-              }
-            />
+            <>
+              <TodaySummaryStrip
+                onJumpToResultTab={(tab) => jumpToResultTab(tab)}
+                onOpenLive={() => {
+                  setActiveView('LIVE');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onOpenTickets={() => {
+                  setActiveView('TICKET_BOOK');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onOpenAnalytics={() => {
+                  setActiveView('ANALYTICS');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+              <ResultsHub
+                isPro={isPro}
+                onOpenPro={() => openProPage('ACCOUNT')}
+                onSaveToTicketBook={(gameType, stationCode) =>
+                  navigateToTicketBookWithPrefill({ gameType, stationCode })
+                }
+                externalJump={resultsJump}
+              />
+            </>
           )}
 
-          {activeView === 'LIVE' && <LiveDrawView />}
+          <Suspense fallback={<ViewLoadingSkeleton />}>
+            {activeView === 'LIVE' && <LiveDrawView />}
 
-          {activeView === 'ANALYTICS' && (
-            <AnalyticsForecastView
-              isPro={isPro}
-              onOpenPro={() => openProPage('ACCOUNT')}
-              onSaveNumbersToBook={navigateToTicketBookWithPrefill}
-            />
-          )}
+            {activeView === 'ANALYTICS' && (
+              <AnalyticsForecastView
+                isPro={isPro}
+                onOpenPro={() => openProPage('ACCOUNT')}
+                onSaveNumbersToBook={navigateToTicketBookWithPrefill}
+              />
+            )}
 
-          {activeView === 'TICKET_BOOK' && (
-            <SavedTicketsView
-              profile={profile}
-              prefillRequest={ticketBookPrefill}
-              onClearPrefill={() => setTicketBookPrefill(null)}
-              onOpenPro={() => openProPage('ACCOUNT')}
-            />
-          )}
+            {activeView === 'TICKET_BOOK' && (
+              <SavedTicketsView
+                profile={profile}
+                prefillRequest={ticketBookPrefill}
+                onClearPrefill={() => setTicketBookPrefill(null)}
+                onOpenPro={() => openProPage('ACCOUNT')}
+              />
+            )}
 
-          {activeView === 'PRO_ACCOUNT' && (
-            <MembershipSettingsView
-              profile={profile}
-              isCloudMode={isCloudMode}
-              isPrimaryAdmin={isPrimaryAdmin}
-              initialSubTab={accountInitialTab}
-            />
-          )}
+            {activeView === 'PRO_ACCOUNT' && (
+              <MembershipSettingsView
+                profile={profile}
+                isCloudMode={isCloudMode}
+                isPrimaryAdmin={isPrimaryAdmin}
+                initialSubTab={accountInitialTab}
+              />
+            )}
+          </Suspense>
         </main>
 
         {/* FOOTER GỌN GÀNG */}
@@ -440,7 +573,7 @@ export default function App() {
                   setActiveView(tab.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                className={`flex flex-col items-center justify-center min-h-[44px] transition-colors cursor-pointer ${
                   active ? 'text-brand' : 'text-slate-500 dark:text-slate-400'
                 }`}
               >

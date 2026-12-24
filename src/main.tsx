@@ -8,3 +8,14 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </FirebaseErrorBoundary>
 );
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    const base = import.meta.env.BASE_URL || '/';
+    const swUrl = `${base.endsWith('/') ? base : `${base}/`}sw.js`;
+    navigator.serviceWorker.register(swUrl).catch(() => {
+      // Ignore registration failures in restricted embedded frames
+    });
+  });
+}
+

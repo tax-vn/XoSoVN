@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
+  Copy,
   Crown,
   Download,
   FileSearch,
   FileSpreadsheet,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Ticket,
   XCircle,
@@ -37,14 +39,24 @@ import {
 } from '../types/lottery';
 import { exportToExcelXls } from '../utils/excelExport';
 import { AdSlotBanner } from './common/AdSlotBanner';
+import { showToast } from '../services/toastService';
+
+export type ResultsSubTab = 'MN' | 'MT' | 'MB' | 'VIETLOTT' | 'CHECKER' | 'ARCHIVE';
+
+export interface ResultsExternalJump {
+  tab: ResultsSubTab;
+  vietlottSub?: 'MEGA_645' | 'POWER_655' | 'MAX_3D' | 'KENO';
+  nonce: number;
+}
 
 interface ResultsHubProps {
   isPro: boolean;
   onOpenPro: () => void;
   onSaveToTicketBook?: (gameType: GameType, stationCode?: string) => void;
+  externalJump?: ResultsExternalJump | null;
 }
 
-type SubTab = 'MN' | 'MT' | 'MB' | 'VIETLOTT' | 'CHECKER' | 'ARCHIVE';
+type SubTab = ResultsSubTab;
 
 function formatNumberDisplay(num: string, mode: NumberViewMode): { prefix: string; highlight: string } {
   if (!num) return { prefix: '', highlight: '' };
@@ -89,6 +101,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   isPro,
   onOpenPro,
   onSaveToTicketBook,
+  externalJump,
 }) => {
   const [activeTab, setActiveTab] = useState<SubTab>('MN');
   const [viewMode, setViewMode] = useState<NumberViewMode>('FULL');
@@ -96,8 +109,56 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   const [feedTick, setFeedTick] = useState(0);
 
   useEffect(() => {
+    if (!externalJump) return;
+    setActiveTab(externalJump.tab);
+    if (externalJump.vietlottSub) {
+      setVietlottSub(externalJump.vietlottSub);
+    }
+  }, [externalJump]);
+
+  useEffect(() => {
     return lotteryFeedService.subscribe(() => setFeedTick((t) => t + 1));
   }, []);
+
+  const copyOrShareText = async (title: string, text: string, shareMode: 'COPY' | 'SHARE') => {
+    if (shareMode === 'SHARE' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch {
+        // Fallback to clipboard if user cancels or share unavailable
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Đã sao chép kết quả chuẩn Zalo/SMS!', 'success');
+    } catch {
+      showToast('Không thể truy cập bộ nhớ tạm trên trình duyệt này.', 'warning');
+    }
+  };
+
+  const formatXsktShareText = (draws: DrawResult[], regionLabel: string) => {
+    if (draws.length === 0) return '';
+    const dateStr = formatDateVN(draws[0].draw_date);
+    const lines = [`KẾT QUẢ ${regionLabel.toUpperCase()} (${dateStr})`];
+    for (const d of draws) {
+      const p = d.prizes_json as XsktPrizes;
+      const g8Str = p.g8?.[0] ? ` | G8: ${p.g8[0]}` : '';
+      lines.push(`• ${d.station_name}: ĐB ${p.db?.[0] || '---'} | G1: ${p.g1?.[0] || '---'}${g8Str}`);
+    }
+    lines.push('— XoSoVN Live & Smart');
+    return lines.join('\n');
+  };
+
+  const formatVietlottShareText = (draw: DrawResult) => {
+    const vp = draw.prizes_json as VietlottPrizes;
+    const dateStr = formatDateVN(draw.draw_date);
+    const body = vp.max3d
+      ? `ĐB: ${vp.max3d.db.join(' - ')}`
+      : `${vp.numbers.join(' - ')}${vp.specialBall ? ` | Bóng ĐB: ${vp.specialBall}` : ''}`;
+    const jp = draw.jackpot1 ? `\nJackpot 1: ${formatBillionVND(draw.jackpot1)}` : '';
+    return `KẾT QUẢ ${draw.station_name.toUpperCase()} (${draw.draw_period} - ${dateStr})\nBộ số: ${body}${jp}\n— XoSoVN Live & Smart`;
+  };
 
   const syncStatus = lotteryFeedService.getSyncStatus();
 
@@ -241,6 +302,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   const handleExportArchiveCsv = () => {
     const { headers, rows } = buildArchiveExportData();
     exportRowsToCsv(`xosovn_lich_su_${archDateFrom}_${archDateTo}.csv`, headers, rows);
+    showToast('Đã xuất tệp CSV kho lưu trữ kết quả.', 'success');
   };
 
   const handleExportArchiveExcel = () => {
@@ -256,6 +318,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
       rows,
       'KHO LƯU TRỮ KẾT QUẢ XSKT 3 MIỀN & VIETLOTT'
     );
+    showToast('Đã xuất bảng tính Excel thành công.', 'success');
   };
 
   const renderMultiStationTable = (draws: DrawResult[], regionLabel: string) => {
@@ -293,20 +356,51 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 {draws.length} đài mở thưởng · Giờ quay {regionLabel.includes('Nam') ? '16:15' : '17:15'} hàng ngày
               </p>
             </div>
-            {onSaveToTicketBook && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
+                type="button"
                 onClick={() =>
-                  onSaveToTicketBook(
-                    draws[0].game_type,
-                    draws[0].station_code
+                  void copyOrShareText(
+                    `Kết quả ${regionLabel}`,
+                    formatXsktShareText(draws, regionLabel),
+                    'COPY'
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Sao chép nhanh kết quả định dạng Zalo/SMS"
               >
-                <Ticket className="w-3.5 h-3.5" />
-                Lưu tờ vé {regionLabel}
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sao chép KQ</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() =>
+                  void copyOrShareText(
+                    `Kết quả ${regionLabel}`,
+                    formatXsktShareText(draws, regionLabel),
+                    'SHARE'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Chia sẻ kết quả"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+              {onSaveToTicketBook && (
+                <button
+                  onClick={() =>
+                    onSaveToTicketBook(
+                      draws[0].game_type,
+                      draws[0].station_code
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Ticket className="w-3.5 h-3.5" />
+                  Lưu tờ vé {regionLabel}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -444,15 +538,46 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 </span>
               </p>
             </div>
-            {onSaveToTicketBook && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                onClick={() => onSaveToTicketBook('XSKT_MB', draw.station_code)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                type="button"
+                onClick={() =>
+                  void copyOrShareText(
+                    'Kết quả XSKT Miền Bắc',
+                    formatXsktShareText([draw], 'XSKT Miền Bắc'),
+                    'COPY'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Sao chép nhanh kết quả XSMB"
               >
-                <Ticket className="w-3.5 h-3.5" />
-                Lưu tờ vé Miền Bắc
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sao chép KQ</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() =>
+                  void copyOrShareText(
+                    'Kết quả XSKT Miền Bắc',
+                    formatXsktShareText([draw], 'XSKT Miền Bắc'),
+                    'SHARE'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Chia sẻ kết quả XSMB"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+              {onSaveToTicketBook && (
+                <button
+                  onClick={() => onSaveToTicketBook('XSKT_MB', draw.station_code)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Ticket className="w-3.5 h-3.5" />
+                  Lưu tờ vé Miền Bắc
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -613,13 +738,16 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           <button
             type="button"
             disabled={syncStatus.syncing}
-            onClick={() => void lotteryFeedService.syncRealResults(true)}
+            onClick={async () => {
+              await lotteryFeedService.syncRealResults(true);
+              showToast('Đã đồng bộ kết quả xổ số mới nhất!', 'success');
+            }}
             title={
               syncStatus.lastSyncedAt
                 ? `Nguồn: ${syncStatus.sources.join(' · ')} · Cập nhật lúc ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('vi-VN')}`
                 : 'Tải kết quả mở thưởng mới nhất'
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-brand ${syncStatus.syncing ? 'animate-spin' : ''}`} />
             {syncStatus.syncing ? 'Đang đồng bộ...' : 'Cập nhật KQ thật'}
@@ -687,21 +815,37 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                         {wd}, ngày {formatDateVN(draw.draw_date)} · Công bố {draw.published_at.slice(11, 16)}
                       </p>
                     </div>
-                    {draw.jackpot1 && (
-                      <div className="text-right">
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {draw.game_type === 'POWER_655' ? 'Jackpot 1 tích lũy' : 'Giá trị Jackpot'}
-                        </p>
-                        <p className="text-lg font-extrabold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
-                          {formatBillionVND(draw.jackpot1)}
-                        </p>
-                        {draw.jackpot2 && (
-                          <p className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                            Jackpot 2: {formatBillionVND(draw.jackpot2)}
+                    <div className="flex items-center gap-3">
+                      {draw.jackpot1 && (
+                        <div className="text-right">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {draw.game_type === 'POWER_655' ? 'Jackpot 1 tích lũy' : 'Giá trị Jackpot'}
                           </p>
-                        )}
-                      </div>
-                    )}
+                          <p className="text-lg font-extrabold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
+                            {formatBillionVND(draw.jackpot1)}
+                          </p>
+                          {draw.jackpot2 && (
+                            <p className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                              Jackpot 2: {formatBillionVND(draw.jackpot2)}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyOrShareText(
+                            `Kết quả ${draw.station_name}`,
+                            formatVietlottShareText(draw),
+                            'COPY'
+                          )
+                        }
+                        className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0 cursor-pointer"
+                        title="Sao chép kết quả kỳ quay này"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Mega 6/45 & Power 6/55 */}

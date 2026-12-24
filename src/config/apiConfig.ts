@@ -22,7 +22,18 @@ function sanitizeApiBaseUrl(raw: unknown): string {
   }
 }
 
-const API_BASE_URL = sanitizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+const DEFAULT_GITHUB_PAGES_WORKER_URL = 'https://xosovn-live-worker.ngotran-tuvan.workers.dev';
+
+function resolveApiBaseUrl(): string {
+  const fromEnv = sanitizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+  if (fromEnv) return fromEnv;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
+    return DEFAULT_GITHUB_PAGES_WORKER_URL;
+  }
+  return '';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 export function getApiBaseUrl(): string {
   return API_BASE_URL;

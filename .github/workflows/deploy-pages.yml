@@ -43,7 +43,7 @@ jobs:
 
       - name: Build Vite production bundle
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://xosovn-live-worker.ngotran-tuvan.workers.dev' }}
         run: |
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
           VITE_BASE_PATH="/${REPO_NAME}/" npm run build

@@ -22,7 +22,7 @@ function sanitizeApiBaseUrl(raw: unknown): string {
   }
 }
 
-const DEFAULT_GITHUB_PAGES_WORKER_URL = 'https://xosovn-live-worker.ngotran-tuvan.workers.dev';
+const DEFAULT_GITHUB_PAGES_WORKER_URL = 'https://xoso.dulieu.top';
 
 function resolveApiBaseUrl(): string {
   const fromEnv = sanitizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);

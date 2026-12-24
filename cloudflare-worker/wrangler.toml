@@ -3,9 +3,20 @@ main = "src/index.ts"
 compatibility_date = "2025-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+[build]
+# Tự động đóng gói giao diện React/Vite vào ../dist trước mỗi lần Cloudflare deploy Worker
+command = "node build-web.mjs"
+
+[assets]
+# Phục vụ trọn gói giao diện web XoSoVN (SPA) trực tiếp trên https://xoso.dulieu.top
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
 [vars]
 # Danh sách domain được phép gọi API (phân cách bằng dấu phẩy, không có dấu / ở cuối)
-ALLOWED_ORIGINS = "https://tax-vn.github.io,http://localhost:3000,http://localhost:5173"
+ALLOWED_ORIGINS = "https://xoso.dulieu.top,https://xosovn-live-worker.ngotran-tuvan.workers.dev,https://tax-vn.github.io,http://localhost:3000,http://localhost:5173"
 
 [triggers]
 # Tự động làm mới bộ đệm kết quả trực tiếp mỗi 2 phút trong khung giờ quay thưởng VN:

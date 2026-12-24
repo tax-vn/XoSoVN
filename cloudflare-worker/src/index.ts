@@ -15,11 +15,14 @@ import {
 } from './lotterySync';
 
 export interface Env {
+  ASSETS?: Fetcher;
   GEMINI_API_KEY?: string;
   ALLOWED_ORIGINS?: string;
 }
 
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://xoso.dulieu.top',
+  'https://xosovn-live-worker.ngotran-tuvan.workers.dev',
   'https://tax-vn.github.io',
   'http://localhost:3000',
   'http://localhost:5173',
@@ -45,9 +48,10 @@ function parseAllowedOrigins(env: Env): Set<string> {
   return new Set(list.length > 0 ? list : DEFAULT_ALLOWED_ORIGINS);
 }
 
-function isOriginAllowed(origin: string | null, env: Env): boolean {
+function isOriginAllowed(origin: string | null, requestUrl: URL, env: Env): boolean {
   if (!origin) return true; // Same-origin or direct server/curl check
   const clean = origin.trim().replace(/\/+$/, '');
+  if (clean === requestUrl.origin) return true; // Always allow same-origin custom domain
   const allowed = parseAllowedOrigins(env);
   if (allowed.has(clean)) return true;
   // Allow AI Studio Cloud Run preview origins safely
@@ -56,6 +60,7 @@ function isOriginAllowed(origin: string | null, env: Env): boolean {
 }
 
 function buildCorsHeaders(request: Request, env: Env): HeadersInit {
+  const url = new URL(request.url);
   const origin = request.headers.get('Origin');
   const headers: Record<string, string> = {
     Vary: 'Origin',
@@ -63,7 +68,7 @@ function buildCorsHeaders(request: Request, env: Env): HeadersInit {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
   };
-  if (origin && isOriginAllowed(origin, env)) {
+  if (origin && isOriginAllowed(origin, url, env)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -174,9 +179,27 @@ export default {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
     const origin = request.headers.get('Origin');
 
+    // Non-API routes -> serve the built React SPA static assets on xoso.dulieu.top
+    if (!pathname.startsWith('/api/')) {
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+      return jsonResponse(
+        {
+          ok: true,
+          runtime: 'cloudflare-worker',
+          message: 'XoSoVN Live Worker API is running.',
+        },
+        200,
+        request,
+        env,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
     // Handle CORS preflight cleanly
     if (request.method === 'OPTIONS') {
-      if (!isOriginAllowed(origin, env)) {
+      if (!isOriginAllowed(origin, url, env)) {
         return new Response(null, { status: 403 });
       }
       return new Response(null, {
@@ -186,7 +209,7 @@ export default {
     }
 
     // Strict Origin check on state-changing/AI POST endpoints
-    if (request.method === 'POST' && origin && !isOriginAllowed(origin, env)) {
+    if (request.method === 'POST' && origin && !isOriginAllowed(origin, url, env)) {
       return jsonResponse(
         { ok: false, error: 'Nguồn truy cập không nằm trong danh sách được phép.' },
         403,
@@ -196,7 +219,7 @@ export default {
     }
 
     // 1. Health Check
-    if (request.method === 'GET' && (pathname === '/' || pathname === '/api/health')) {
+    if (request.method === 'GET' && pathname === '/api/health') {
       const liveWin = isVietnamLiveDrawWindow();
       return jsonResponse(
         {

@@ -89,7 +89,22 @@ async function startServer() {
     'BACKTEST_REVIEW',
   ]);
 
+  const aiRateBuckets = new Map<string, number[]>();
+
   app.post('/api/ai/deep-analysis', async (req, res) => {
+    const callerKey = String(req.ip || req.headers['x-forwarded-for'] || 'local').slice(0, 64);
+    const nowMs = Date.now();
+    const recent = (aiRateBuckets.get(callerKey) || []).filter((ts) => nowMs - ts < 60_000);
+    if (recent.length >= 12) {
+      res.status(429).json({
+        ok: false,
+        error: 'Bạn gửi yêu cầu phân tích AI quá nhanh. Vui lòng chờ 1 phút rồi thử lại.',
+      });
+      return;
+    }
+    recent.push(nowMs);
+    aiRateBuckets.set(callerKey, recent);
+
     const body = req.body as Partial<DeepAnalysisRequestPayload> | undefined;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ ok: false, error: 'Thiếu dữ liệu phân tích đầu vào.' });

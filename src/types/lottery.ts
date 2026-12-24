@@ -11,18 +11,27 @@ export type GameType =
   | 'KENO';
 
 export type DrawStatus = 'SCHEDULED' | 'LIVE' | 'COMPLETED';
+export type UserRole = 'ADMIN' | 'USER';
 export type MembershipPlan = 'FREE' | 'PRO';
 export type ProBillingCycle = 'NONE' | 'MONTHLY' | 'YEARLY';
 export type PurchaseChannel = 'PAPER' | 'VIETLOTT_SMS';
 export type SavedTicketCheckStatus = 'WAITING' | 'WON' | 'NOT_WON';
 
-// 1. Hồ sơ người dùng, gói Pro & cấu hình cảnh báo
+export const PRIMARY_ADMIN_EMAIL = 'thongbao.khaithue@gmail.com';
+export const DEFAULT_USER_AI_QUOTA = 3;
+export const ADMIN_UNLIMITED_AI_QUOTA = 99999;
+
+// 1. Hồ sơ người dùng, phân quyền AI, gói Pro & cấu hình cảnh báo
 export interface MemberProfile {
   id: string;
   email: string;
   full_name: string;
+  role: UserRole;
   plan: MembershipPlan;
   pro_billing_cycle: ProBillingCycle;
+  ai_enabled: boolean;
+  ai_quota_limit: number;
+  ai_quota_used: number;
   created_at: string;
   alert_settings: {
     draw_reminder: boolean;
@@ -30,6 +39,19 @@ export interface MemberProfile {
     jackpot_power_threshold_billion: number;
     jackpot_mega_threshold_billion: number;
   };
+}
+
+// 1b. Hạn mức AI do tài khoản chính cấp theo email
+export interface AiQuotaGrant {
+  id: string;
+  email: string;
+  ai_enabled: boolean;
+  ai_quota_limit: number;
+  grant_pro: boolean;
+  note: string;
+  granted_by: string;
+  created_at: string;
+  updated_at: string;
 }
 
 // 2. Danh mục nhà đài

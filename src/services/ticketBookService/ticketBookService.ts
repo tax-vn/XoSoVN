@@ -7,11 +7,15 @@ import {
   getVietnamNow,
 } from '../../constants/lotterySchedule';
 import {
+  ADMIN_UNLIMITED_AI_QUOTA,
+  AiQuotaGrant,
   AppNotification,
+  DEFAULT_USER_AI_QUOTA,
   DrawResult,
   GameType,
   MemberProfile,
   MembershipPlan,
+  PRIMARY_ADMIN_EMAIL,
   ProBillingCycle,
   PurchaseChannel,
   SavedTicket,
@@ -20,9 +24,12 @@ import {
   checkSingleTicket,
   lotteryFeedService,
 } from '../lotteryFeed/lotteryFeedService';
-import { firestoreTicketAdapter } from './firestoreTicketAdapter';
+import {
+  firestoreTicketAdapter,
+  isPrimaryAdminEmail,
+} from './firestoreTicketAdapter';
 
-const LOCAL_STATE_KEY = 'xosovn_ticket_book_state_v1';
+const LOCAL_STATE_KEY = 'xosovn_ticket_book_state_v2';
 const LOCAL_PHOTOS_KEY = 'xosovn_ticket_photos_v1';
 
 export const FREE_TICKET_LIMIT = 10;
@@ -39,9 +46,13 @@ function buildDefaultLocalState(): LocalTicketBookState {
     profile: {
       id: 'local_guest',
       email: '',
-      full_name: 'Khách (Lưu trên trình duyệt)',
+      full_name: 'Khách (Lưu trên thiết bị)',
+      role: 'USER',
       plan: 'FREE',
       pro_billing_cycle: 'NONE',
+      ai_enabled: true,
+      ai_quota_limit: DEFAULT_USER_AI_QUOTA,
+      ai_quota_used: 0,
       created_at: new Date().toISOString(),
       alert_settings: {
         draw_reminder: true,
@@ -53,12 +64,12 @@ function buildDefaultLocalState(): LocalTicketBookState {
     tickets: [],
     notifications: [
       {
-        id: 'noti_welcome_legal',
+        id: 'noti_welcome_app',
         user_id: 'local_guest',
-        title: 'Chào mừng đến với Sổ lưu vé XoSoVN',
-        message: `Nhập dãy số hoặc chụp ảnh tờ vé giấy (mua bên ngoài / Vietlott SMS) để ứng dụng tự động dò thưởng mỗi khi có kết quả mở thưởng ngày ${formatDateVN(
+        title: 'Chào mừng đến với XoSoVN Live & Smart',
+        message: `Lưu dãy số hoặc chụp ảnh tờ vé ngày ${formatDateVN(
           todayIso
-        )}.`,
+        )} vào Sổ vé để hệ thống tự động đối chiếu khi có kết quả mở thưởng.`,
         category: 'SYSTEM',
         read: false,
         created_at: new Date().toISOString(),
@@ -69,13 +80,23 @@ function buildDefaultLocalState(): LocalTicketBookState {
 
 function loadLocalState(): LocalTicketBookState {
   try {
-    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    const raw = localStorage.getItem(LOCAL_STATE_KEY) || localStorage.getItem('xosovn_ticket_book_state_v1');
     if (!raw) return buildDefaultLocalState();
     const parsed = JSON.parse(raw) as LocalTicketBookState;
     if (!parsed || !parsed.profile || !Array.isArray(parsed.tickets)) {
       return buildDefaultLocalState();
     }
-    return parsed;
+    return {
+      ...parsed,
+      profile: {
+        ...buildDefaultLocalState().profile,
+        ...parsed.profile,
+        role: parsed.profile.role === 'ADMIN' ? 'ADMIN' : 'USER',
+        ai_enabled: parsed.profile.ai_enabled ?? true,
+        ai_quota_limit: Number(parsed.profile.ai_quota_limit ?? DEFAULT_USER_AI_QUOTA),
+        ai_quota_used: Number(parsed.profile.ai_quota_used ?? 0),
+      },
+    };
   } catch {
     return buildDefaultLocalState();
   }
@@ -95,7 +116,6 @@ function saveLocalPhotos(map: Record<string, string>) {
   try {
     localStorage.setItem(LOCAL_PHOTOS_KEY, JSON.stringify(map));
   } catch {
-    // Nếu bộ nhớ trình duyệt đầy, bỏ bớt ảnh cũ nhất
     const keys = Object.keys(map);
     if (keys.length > 1) {
       delete map[keys[0]];
@@ -151,7 +171,6 @@ class TicketBookService {
       },
     });
 
-    // Tự động đối chiếu sổ vé & kiểm tra mốc Jackpot mỗi khi nguồn dữ liệu thật đồng bộ xong
     lotteryFeedService.subscribe(() => {
       void this.runAutoCheckAllSavedTickets(true);
       this.evaluateJackpotAlerts();
@@ -176,10 +195,14 @@ class TicketBookService {
     return () => this.listeners.delete(fn);
   }
 
-  // ---- AUTH & PROFILE ----
+  // ---- AUTH, PROFILE & AI PERMISSIONS ----
 
   isCloudMode(): boolean {
     return this.fbUser !== null;
+  }
+
+  isPrimaryAdmin(): boolean {
+    return Boolean(this.fbUser && isPrimaryAdminEmail(this.fbUser.email));
   }
 
   getProfile(): MemberProfile {
@@ -187,12 +210,17 @@ class TicketBookService {
       return this.cloudProfile;
     }
     if (this.fbUser) {
+      const admin = isPrimaryAdminEmail(this.fbUser.email);
       return {
         id: this.fbUser.uid,
         email: this.fbUser.email || '',
         full_name: this.fbUser.displayName || 'Thành viên XoSoVN',
-        plan: 'FREE',
-        pro_billing_cycle: 'NONE',
+        role: admin ? 'ADMIN' : 'USER',
+        plan: admin ? 'PRO' : 'FREE',
+        pro_billing_cycle: admin ? 'YEARLY' : 'NONE',
+        ai_enabled: true,
+        ai_quota_limit: admin ? ADMIN_UNLIMITED_AI_QUOTA : DEFAULT_USER_AI_QUOTA,
+        ai_quota_used: 0,
         created_at: new Date().toISOString(),
         alert_settings: this.localState.profile.alert_settings,
       };
@@ -201,7 +229,175 @@ class TicketBookService {
   }
 
   isPro(): boolean {
-    return this.getProfile().plan === 'PRO';
+    const p = this.getProfile();
+    return p.plan === 'PRO' || this.isPrimaryAdmin();
+  }
+
+  getAiQuotaStatus(): {
+    isPrimaryAdmin: boolean;
+    enabled: boolean;
+    limit: number;
+    used: number;
+    remaining: number;
+    isUnlimited: boolean;
+    canRun: boolean;
+    reason?: string;
+  } {
+    const profile = this.getProfile();
+    const admin = this.isPrimaryAdmin();
+
+    if (admin) {
+      return {
+        isPrimaryAdmin: true,
+        enabled: true,
+        limit: ADMIN_UNLIMITED_AI_QUOTA,
+        used: profile.ai_quota_used,
+        remaining: ADMIN_UNLIMITED_AI_QUOTA,
+        isUnlimited: true,
+        canRun: true,
+      };
+    }
+
+    const isUnlimited = profile.ai_quota_limit >= 90000;
+    const remaining = Math.max(0, profile.ai_quota_limit - profile.ai_quota_used);
+
+    if (!profile.ai_enabled) {
+      return {
+        isPrimaryAdmin: false,
+        enabled: false,
+        limit: profile.ai_quota_limit,
+        used: profile.ai_quota_used,
+        remaining: 0,
+        isUnlimited: false,
+        canRun: false,
+        reason: `Quyền sử dụng AI của tài khoản hiện đang tạm khóa. Liên hệ tài khoản chính (${PRIMARY_ADMIN_EMAIL}) để mở lại.`,
+      };
+    }
+
+    if (!isUnlimited && remaining <= 0) {
+      return {
+        isPrimaryAdmin: false,
+        enabled: true,
+        limit: profile.ai_quota_limit,
+        used: profile.ai_quota_used,
+        remaining: 0,
+        isUnlimited: false,
+        canRun: false,
+        reason: `Bạn đã dùng hết ${profile.ai_quota_limit}/${profile.ai_quota_limit} lượt AI được cấp. Liên hệ tài khoản chính (${PRIMARY_ADMIN_EMAIL}) để được cấp thêm hạn mức.`,
+      };
+    }
+
+    return {
+      isPrimaryAdmin: false,
+      enabled: true,
+      limit: profile.ai_quota_limit,
+      used: profile.ai_quota_used,
+      remaining,
+      isUnlimited,
+      canRun: true,
+    };
+  }
+
+  async consumeAiQuota(): Promise<void> {
+    if (this.isPrimaryAdmin()) return;
+    const profile = this.getProfile();
+    const nextUsed = profile.ai_quota_used + 1;
+
+    if (this.fbUser) {
+      await firestoreTicketAdapter.persistConsumeAiQuota(profile.id, nextUsed);
+    } else {
+      this.localState.profile.ai_quota_used = nextUsed;
+      this.persistLocal();
+    }
+  }
+
+  async getIdTokenHeader(): Promise<Record<string, string>> {
+    if (!this.fbUser) return {};
+    try {
+      const token = await this.fbUser.getIdToken();
+      return { Authorization: `Bearer ${token}` };
+    } catch {
+      return {};
+    }
+  }
+
+  // ---- PRIMARY ADMIN APIs ----
+
+  async adminFetchAllUsers(): Promise<MemberProfile[]> {
+    if (!this.isPrimaryAdmin()) return [];
+    return firestoreTicketAdapter.adminFetchAllUsers();
+  }
+
+  async adminFetchAllGrants(): Promise<AiQuotaGrant[]> {
+    if (!this.isPrimaryAdmin()) return [];
+    return firestoreTicketAdapter.adminFetchAllGrants();
+  }
+
+  async adminUpdateUserAiQuota(
+    targetUserId: string,
+    payload: {
+      ai_enabled: boolean;
+      ai_quota_limit: number;
+      ai_quota_used?: number;
+      plan?: MembershipPlan;
+      pro_billing_cycle?: ProBillingCycle;
+    }
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isPrimaryAdmin()) {
+      return { ok: false, error: 'Chỉ tài khoản chính mới có quyền cấp hạn mức AI.' };
+    }
+    try {
+      await firestoreTicketAdapter.adminUpdateUserAiQuota(targetUserId, payload);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể cập nhật hạn mức AI.',
+      };
+    }
+  }
+
+  async adminUpsertEmailGrant(params: {
+    email: string;
+    ai_enabled: boolean;
+    ai_quota_limit: number;
+    grant_pro: boolean;
+    note: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isPrimaryAdmin()) {
+      return { ok: false, error: 'Chỉ tài khoản chính mới có quyền cấp hạn mức theo email.' };
+    }
+    const cleanEmail = params.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Địa chỉ email không hợp lệ.' };
+    }
+    try {
+      await firestoreTicketAdapter.adminUpsertEmailGrant({
+        ...params,
+        email: cleanEmail,
+      });
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể lưu hạn mức cấp phát.',
+      };
+    }
+  }
+
+  async adminDeleteEmailGrant(grantId: string): Promise<{ ok: boolean; error?: string }> {
+    if (!this.isPrimaryAdmin()) {
+      return { ok: false, error: 'Chỉ tài khoản chính mới có quyền thu hồi hạn mức.' };
+    }
+    try {
+      await firestoreTicketAdapter.adminDeleteEmailGrant(grantId);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể xóa bản ghi hạn mức.',
+      };
+    }
   }
 
   async signInWithGoogle(): Promise<{ ok: boolean; error?: string }> {
@@ -224,7 +420,7 @@ class TicketBookService {
     this.emit();
   }
 
-  // ---- PHOTO LOCAL STORAGE (NEVER SENT TO FIRESTORE) ----
+  // ---- PHOTO LOCAL STORAGE ----
 
   getTicketPhoto(ticketId: string): string | null {
     return this.photosMap[ticketId] || null;
@@ -268,7 +464,7 @@ class TicketBookService {
     const profile = this.getProfile();
     const existing = this.getSavedTickets();
 
-    if (profile.plan !== 'PRO' && existing.length >= FREE_TICKET_LIMIT) {
+    if (!this.isPro() && existing.length >= FREE_TICKET_LIMIT) {
       return {
         ok: false,
         error: `Gói Miễn phí hỗ trợ tối đa ${FREE_TICKET_LIMIT} tờ vé trong sổ. Hãy xóa bớt vé cũ hoặc kích hoạt Gói Pro để lưu không giới hạn.`,
@@ -308,7 +504,6 @@ class TicketBookService {
 
     if (this.fbUser) {
       await firestoreTicketAdapter.persistSavedTicket(newTicket);
-      // Chờ ngắn hoặc kiểm tra ngay sau khi tạo nếu ngày quay đã có kết quả thật
       setTimeout(() => {
         void this.runAutoCheckAllSavedTickets(true);
       }, 600);
@@ -331,7 +526,7 @@ class TicketBookService {
     }
   }
 
-  // ---- AUTO-CHECK ENGINE AGAINST REAL OFFICIAL RESULTS ----
+  // ---- AUTO-CHECK ENGINE ----
 
   private findMatchingDraw(ticket: SavedTicket, allDraws: DrawResult[]): DrawResult | undefined {
     if (ticket.game_type.startsWith('XSKT')) {
@@ -390,7 +585,7 @@ class TicketBookService {
           const totalNet = evalRes.totalNet * t.qty;
           const tiersLabel = evalRes.matches.map((m) => m.tier).join(' + ');
 
-          const updated: SavedTicket = {
+          updatedTickets.push({
             ...t,
             check_status: 'WON',
             win_tier: tiersLabel,
@@ -399,8 +594,7 @@ class TicketBookService {
             net_win_amount: totalNet,
             checked_draw_period: draw.draw_period,
             updated_at: nowIso,
-          };
-          updatedTickets.push(updated);
+          });
 
           if (profile.alert_settings.ticket_result_alert) {
             newNotifications.push({
@@ -408,9 +602,7 @@ class TicketBookService {
               title: `Chúc mừng! Tờ vé ${t.station_name} trúng thưởng`,
               message: `Vé số ${t.numbers_json.join(' ')} (${t.qty} tờ · ngày ${formatDateVN(
                 t.draw_date
-              )}) khớp ${tiersLabel}. Ước tính thực nhận sau thuế: ${formatVND(
-                totalNet
-              )}. Hãy mang tờ vé gốc đến Công ty XSKT / Điểm bán Vietlott để nhận thưởng.`,
+              )}) khớp ${tiersLabel}. Ước tính thực nhận sau thuế: ${formatVND(totalNet)}.`,
               category: 'PRIZE',
             });
           }
@@ -502,9 +694,10 @@ class TicketBookService {
         ...n,
       });
     } else {
-      // Tránh lặp thông báo trùng tiêu đề trong local
       const exists = this.localState.notifications.some(
-        (item) => item.title === n.title && item.created_at.slice(0, 10) === new Date().toISOString().slice(0, 10)
+        (item) =>
+          item.title === n.title &&
+          item.created_at.slice(0, 10) === new Date().toISOString().slice(0, 10)
       );
       if (exists) return;
       this.localState.notifications.unshift({
@@ -561,7 +754,7 @@ class TicketBookService {
       await this.pushNotification({
         title: 'Đã kích hoạt Gói Thành viên Pro',
         message:
-          'Toàn bộ quảng cáo đã được ẩn. Bạn đã mở khóa Xuất Excel (.xls), Phân tích & Backtest 30 kỳ chuyên sâu, Cảnh báo Jackpot tùy chỉnh và Sổ lưu vé không giới hạn.',
+          'Toàn bộ quảng cáo đã được ẩn. Bạn đã mở khóa AI Phân tích Chuyên sâu, Xuất Excel (.xls), Backtest 30 kỳ và Sổ lưu vé không giới hạn.',
         category: 'SYSTEM',
       });
     }

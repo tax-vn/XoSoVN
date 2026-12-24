@@ -20,6 +20,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Tài khoản chính duy nhất có quyền quản trị AI & cấp hạn mức AI
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'thongbao.khaithue@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -50,23 +55,32 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll([
-          'id', 'email', 'full_name', 'plan', 'pro_billing_cycle',
+          'id', 'email', 'full_name', 'role', 'plan', 'pro_billing_cycle',
+          'ai_enabled', 'ai_quota_limit', 'ai_quota_used',
           'notification_draw_reminder', 'notification_ticket_alert',
           'notification_jackpot_power_billion', 'notification_jackpot_mega_billion',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'email', 'full_name', 'plan', 'pro_billing_cycle',
+          'id', 'email', 'full_name', 'role', 'plan', 'pro_billing_cycle',
+          'ai_enabled', 'ai_quota_limit', 'ai_quota_used',
           'notification_draw_reminder', 'notification_ticket_alert',
           'notification_jackpot_power_billion', 'notification_jackpot_mega_billion',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
-        && data.id == request.auth.uid
         && isNonEmptyString(data.email, 160)
         && isNonEmptyString(data.full_name, 120)
+        && (data.role == 'ADMIN' || data.role == 'USER')
         && (data.plan == 'FREE' || data.plan == 'PRO')
         && (data.pro_billing_cycle == 'NONE' || data.pro_billing_cycle == 'MONTHLY' || data.pro_billing_cycle == 'YEARLY')
+        && data.ai_enabled is bool
+        && data.ai_quota_limit is int
+        && data.ai_quota_limit >= 0
+        && data.ai_quota_limit <= 100000
+        && data.ai_quota_used is int
+        && data.ai_quota_used >= 0
+        && data.ai_quota_used <= 100000
         && data.notification_draw_reminder is bool
         && data.notification_ticket_alert is bool
         && data.notification_jackpot_power_billion is number
@@ -75,6 +89,28 @@ service cloud.firestore {
         && data.notification_jackpot_mega_billion is number
         && data.notification_jackpot_mega_billion >= 12
         && data.notification_jackpot_mega_billion <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiQuotaGrant(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'ai_enabled', 'ai_quota_limit', 'grant_pro',
+          'note', 'granted_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'ai_enabled', 'ai_quota_limit', 'grant_pro',
+          'note', 'granted_by', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.email, 160)
+        && data.ai_enabled is bool
+        && data.ai_quota_limit is int
+        && data.ai_quota_limit >= 0
+        && data.ai_quota_limit <= 100000
+        && data.grant_pro is bool
+        && isBoundedString(data.note, 200)
+        && data.granted_by == 'thongbao.khaithue@gmail.com'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -157,56 +193,178 @@ service cloud.firestore {
     // 4. COLLECTION MATCH BLOCKS
     // =========================================================================
 
-    // /users/{userId} - Strictly isolated PII (owner get only, no list)
+    // /users/{userId} - Owner reads own profile; Primary Admin lists & grants AI quotas
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isPrimaryAdmin());
+      allow list: if isPrimaryAdmin();
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().id == userId
-        && incoming().plan == 'FREE'
-        && incoming().pro_billing_cycle == 'NONE'
+        && incoming().email == request.auth.token.email
+        && incoming().ai_quota_used == 0
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          // Tài khoản chính khởi tạo quyền ADMIN & hạn mức AI không giới hạn
+          (
+            isPrimaryAdmin()
+            && incoming().role == 'ADMIN'
+            && incoming().plan == 'PRO'
+            && incoming().pro_billing_cycle == 'YEARLY'
+            && incoming().ai_enabled == true
+            && incoming().ai_quota_limit == 99999
+          )
+          ||
+          // Người dùng thường khởi tạo với quyền USER & hạn mức mặc định tối đa 3 lượt
+          (
+            !isPrimaryAdmin()
+            && incoming().role == 'USER'
+            && incoming().plan == 'FREE'
+            && incoming().pro_billing_cycle == 'NONE'
+            && incoming().ai_enabled == true
+            && incoming().ai_quota_limit <= 3
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().id == existing().id
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Cập nhật cấu hình cảnh báo & tên hiển thị
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'full_name',
-            'notification_draw_reminder',
-            'notification_ticket_alert',
-            'notification_jackpot_power_billion',
-            'notification_jackpot_mega_billion',
-            'updatedAt'
-          ])
-          ||
-          // Action 2: Chuyển đổi gói thành viên Pro / Miễn phí
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'plan',
-            'pro_billing_cycle',
-            'updatedAt'
-          ])
-          ||
-          // Action 3: Chuyển đổi 1 lần từ hồ sơ cũ sang cấu trúc hồ sơ mới hợp pháp
+          // Tier 1: Tài khoản chính quản lý quyền AI, cấp hạn mức AI, reset lượt & gói Pro cho bất kỳ tài khoản nào
           (
-            !('plan' in existing())
-            && incoming().plan == 'FREE'
-            && incoming().pro_billing_cycle == 'NONE'
+            isPrimaryAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'plan',
+              'pro_billing_cycle',
+              'ai_enabled',
+              'ai_quota_limit',
+              'ai_quota_used',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2 (Chủ sở hữu): Các thao tác cá nhân được phép
+          (
+            isOwner(userId)
+            && incoming().id == request.auth.uid
+            && (
+              // Action 1: Cập nhật cấu hình cảnh báo & tên hiển thị
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'full_name',
+                'notification_draw_reminder',
+                'notification_ticket_alert',
+                'notification_jackpot_power_billion',
+                'notification_jackpot_mega_billion',
+                'updatedAt'
+              ])
+              ||
+              // Action 2: Chuyển đổi gói thành viên Pro / Miễn phí
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'plan',
+                'pro_billing_cycle',
+                'updatedAt'
+              ])
+              ||
+              // Action 3: Ghi nhận tiêu thụ đúng +1 lượt phân tích AI khi còn hạn mức
+              (
+                existing().ai_enabled == true
+                && existing().ai_quota_used < existing().ai_quota_limit
+                && incoming().ai_quota_used == existing().ai_quota_used + 1
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'ai_quota_used',
+                  'updatedAt'
+                ])
+              )
+              ||
+              // Action 4: Nâng cấp 1 lần hồ sơ cũ chưa có trường phân quyền AI
+              (
+                !('ai_quota_limit' in existing())
+                && incoming().ai_quota_used == 0
+                && (
+                  (
+                    isPrimaryAdmin()
+                    && incoming().role == 'ADMIN'
+                    && incoming().plan == 'PRO'
+                    && incoming().pro_billing_cycle == 'YEARLY'
+                    && incoming().ai_enabled == true
+                    && incoming().ai_quota_limit == 99999
+                  )
+                  ||
+                  (
+                    !isPrimaryAdmin()
+                    && incoming().role == 'USER'
+                    && incoming().ai_enabled == true
+                    && incoming().ai_quota_limit <= 3
+                  )
+                )
+              )
+              ||
+              // Action 5: Áp dụng đúng hạn mức AI đã được tài khoản chính cấp trước trong /ai_quota_grants
+              (
+                exists(/databases/$(database)/documents/ai_quota_grants/$(request.auth.token.email.lower().replace('[^a-z0-9]', '_')))
+                && incoming().role == existing().role
+                && incoming().ai_quota_used == existing().ai_quota_used
+                && incoming().ai_enabled == get(/databases/$(database)/documents/ai_quota_grants/$(request.auth.token.email.lower().replace('[^a-z0-9]', '_'))).data.ai_enabled
+                && incoming().ai_quota_limit == get(/databases/$(database)/documents/ai_quota_grants/$(request.auth.token.email.lower().replace('[^a-z0-9]', '_'))).data.ai_quota_limit
+                && (
+                  get(/databases/$(database)/documents/ai_quota_grants/$(request.auth.token.email.lower().replace('[^a-z0-9]', '_'))).data.grant_pro == false
+                  || incoming().plan == 'PRO'
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'ai_enabled',
+                  'ai_quota_limit',
+                  'plan',
+                  'pro_billing_cycle',
+                  'updatedAt'
+                ])
+              )
+            )
           )
         );
 
       allow delete: if false;
+    }
+
+    // /ai_quota_grants/{grantId} - Cấp phát hạn mức AI theo email từ tài khoản chính
+    match /ai_quota_grants/{grantId} {
+      allow get: if isVerifiedUser()
+        && isValidId(grantId)
+        && (isPrimaryAdmin() || existing().email == request.auth.token.email);
+
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isPrimaryAdmin()
+        && isValidId(grantId)
+        && isValidAiQuotaGrant(incoming())
+        && incoming().id == grantId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPrimaryAdmin()
+        && isValidId(grantId)
+        && isValidAiQuotaGrant(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ai_enabled',
+          'ai_quota_limit',
+          'grant_pro',
+          'note',
+          'granted_by',
+          'updatedAt'
+        ]);
+
+      allow delete: if isPrimaryAdmin() && isValidId(grantId);
     }
 
     // /saved_tickets/{ticketId} - Personal physical/SMS ticket tracker

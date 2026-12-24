@@ -2,14 +2,18 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Hồ sơ người dùng, gói thành viên Pro và cấu hình cảnh báo Jackpot / lịch mở thưởng.",
+      "description": "Hồ sơ người dùng, phân quyền quản trị AI, hạn mức sử dụng AI, gói thành viên Pro và cấu hình cảnh báo.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "USER"] },
         "plan": { "type": "string", "enum": ["FREE", "PRO"] },
         "pro_billing_cycle": { "type": "string", "enum": ["NONE", "MONTHLY", "YEARLY"] },
+        "ai_enabled": { "type": "boolean", "description": "Cờ bật/tắt quyền sử dụng AI phân tích chuyên sâu do tài khoản chính cấp." },
+        "ai_quota_limit": { "type": "integer", "description": "Tổng số lượt phân tích AI được tài khoản chính cấp phát (0 đến 100000)." },
+        "ai_quota_used": { "type": "integer", "description": "Số lượt phân tích AI người dùng đã sử dụng." },
         "notification_draw_reminder": { "type": "boolean" },
         "notification_ticket_alert": { "type": "boolean" },
         "notification_jackpot_power_billion": { "type": "number" },
@@ -21,8 +25,12 @@
         "id",
         "email",
         "full_name",
+        "role",
         "plan",
         "pro_billing_cycle",
+        "ai_enabled",
+        "ai_quota_limit",
+        "ai_quota_used",
         "notification_draw_reminder",
         "notification_ticket_alert",
         "notification_jackpot_power_billion",
@@ -31,9 +39,36 @@
         "updatedAt"
       ]
     },
+    "AiQuotaGrant": {
+      "title": "AiQuotaGrant",
+      "description": "Hạn mức sử dụng AI do tài khoản chính (thongbao.khaithue@gmail.com) cấp trước theo địa chỉ email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "ai_enabled": { "type": "boolean" },
+        "ai_quota_limit": { "type": "integer" },
+        "grant_pro": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 200 },
+        "granted_by": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "email",
+        "ai_enabled",
+        "ai_quota_limit",
+        "grant_pro",
+        "note",
+        "granted_by",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SavedTicket": {
       "title": "SavedTicket",
-      "description": "Tờ vé giấy hoặc vé Vietlott SMS do người dùng tự mua bên ngoài và lưu vào sổ để tự động đối chiếu kết quả mở thưởng.",
+      "description": "Tờ vé giấy hoặc vé Vietlott SMS do người dùng lưu vào sổ để tự động đối chiếu kết quả mở thưởng.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -55,10 +90,10 @@
         "station_code": { "type": "string", "minLength": 1, "maxLength": 24 },
         "station_name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "draw_date": { "type": "string", "minLength": 8, "maxLength": 20 },
-        "numbers_json": { "type": "array", "description": "Dãy số trên tờ vé giấy hoặc bộ số Vietlott (tối đa 20 phần tử)." },
+        "numbers_json": { "type": "array", "description": "Dãy số trên tờ vé hoặc bộ số Vietlott (tối đa 20 phần tử)." },
         "qty": { "type": "integer" },
         "purchase_channel": { "type": "string", "enum": ["PAPER", "VIETLOTT_SMS"] },
-        "has_local_photo": { "type": "boolean", "description": "Cờ đánh dấu tờ vé có ảnh chụp lưu cục bộ trên trình duyệt (không tải ảnh base64 lên Firestore)." },
+        "has_local_photo": { "type": "boolean" },
         "note": { "type": "string", "maxLength": 200 },
         "check_status": { "type": "string", "enum": ["WAITING", "WON", "NOT_WON"] },
         "win_tier": { "type": "string", "maxLength": 160 },
@@ -106,11 +141,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Hồ sơ cá nhân, gói Pro và cấu hình cảnh báo của người dùng (chỉ chủ sở hữu được đọc/ghi)."
+      "description": "Hồ sơ người dùng, quyền AI và hạn mức AI. Chủ sở hữu đọc hồ sơ của mình; tài khoản chính thongbao.khaithue@gmail.com được đọc danh sách và cấp phát hạn mức AI."
+    },
+    "/ai_quota_grants/{grantId}": {
+      "schema": { "$ref": "#/entities/AiQuotaGrant" },
+      "description": "Danh sách cấp phát hạn mức AI theo email do tài khoản chính quản lý."
     },
     "/saved_tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SavedTicket" },
-      "description": "Sổ lưu tờ vé cá nhân (vé giấy mua bên ngoài / Vietlott SMS) để tự động dò thưởng."
+      "description": "Sổ lưu tờ vé cá nhân để tự động dò thưởng."
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/AppNotification" },

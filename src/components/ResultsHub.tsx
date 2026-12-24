@@ -71,14 +71,16 @@ const NumberCell: React.FC<{
     <span
       className={`font-mono tabular-nums inline-block ${
         isSpecial
-          ? 'text-xl sm:text-2xl font-extrabold text-red-700 tracking-wider'
+          ? 'text-xl sm:text-2xl font-extrabold text-red-700 dark:text-red-400 tracking-wider'
           : isSmall
-          ? 'text-sm font-semibold text-slate-800'
-          : 'text-base sm:text-[17px] font-bold text-slate-900 tracking-wide'
+          ? 'text-sm font-semibold text-slate-800 dark:text-slate-200'
+          : 'text-base sm:text-[17px] font-bold text-slate-900 dark:text-slate-100 tracking-wide'
       }`}
     >
       <span>{prefix}</span>
-      <span className={isSpecial ? 'text-red-700' : 'text-red-600'}>{highlight}</span>
+      <span className={isSpecial ? 'text-red-700 dark:text-red-400' : 'text-red-600 dark:text-red-400'}>
+        {highlight}
+      </span>
     </span>
   );
 };
@@ -259,7 +261,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   const renderMultiStationTable = (draws: DrawResult[], regionLabel: string) => {
     if (draws.length === 0) {
       return (
-        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center text-slate-500 dark:text-slate-400">
           Chưa có dữ liệu mở thưởng cho ngày này.
         </div>
       );
@@ -280,14 +282,14 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
     const weekdayLabel = WEEKDAY_LABELS[new Date(`${sampleDate}T12:00:00+07:00`).getDay()];
 
     return (
-      <div className="space-y-5">
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+      <div className="space-y-4 sm:space-y-5">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70 dark:bg-slate-800/60">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 Kết quả {regionLabel} — {weekdayLabel}, ngày {formatDateVN(sampleDate)}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                 {draws.length} đài mở thưởng · Giờ quay {regionLabel.includes('Nam') ? '16:15' : '17:15'} hàng ngày
               </p>
             </div>
@@ -299,38 +301,42 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     draws[0].station_code
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
               >
                 <Ticket className="w-3.5 h-3.5" />
-                Lưu tờ vé {regionLabel} vào sổ
+                Lưu tờ vé {regionLabel}
               </button>
             )}
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-center border-collapse min-w-[540px]">
+            <table className="w-full text-center border-collapse min-w-[500px]">
               <thead>
-                <tr className="bg-slate-100/80 border-b border-slate-200 text-xs font-bold text-slate-700">
-                  <th className="py-2.5 px-3 w-24 border-r border-slate-200 text-left">Giải</th>
+                <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <th className="py-2.5 px-3 w-20 sm:w-24 border-r border-slate-200 dark:border-slate-700 text-left">Giải</th>
                   {draws.map((d) => (
-                    <th key={d.id} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200">
-                      <span className="text-slate-900 text-sm">{d.station_name}</span>
-                      <span className="block text-[11px] font-normal text-slate-500 mt-0.5 font-mono">
+                    <th key={d.id} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700">
+                      <span className="text-slate-900 dark:text-white text-sm">{d.station_name}</span>
+                      <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
                         Mã đài: {d.station_code}
                       </span>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {tiers.map((tier) => (
                   <tr
                     key={tier.key}
-                    className={tier.isSpecial ? 'bg-amber-50/50' : 'hover:bg-slate-50/60'}
+                    className={
+                      tier.isSpecial
+                        ? 'bg-amber-50/50 dark:bg-amber-950/25'
+                        : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/40'
+                    }
                   >
                     <td
-                      className={`py-2.5 px-3 border-r border-slate-200 text-left text-xs font-semibold ${
-                        tier.isSpecial ? 'text-red-700' : 'text-slate-600'
+                      className={`py-2.5 px-3 border-r border-slate-200 dark:border-slate-800 text-left text-xs font-semibold ${
+                        tier.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {tier.label}
@@ -340,7 +346,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                       return (
                         <td
                           key={d.id}
-                          className="py-2.5 px-2 border-r last:border-r-0 border-slate-200 align-middle"
+                          className="py-2.5 px-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800 align-middle"
                         >
                           <div className="flex flex-col items-center gap-1">
                             {list.map((num, idx) => (
@@ -367,24 +373,24 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           {draws.map((d) => {
             const { byHead } = buildHeadTailTable(d.prizes_json as XsktPrizes);
             return (
-              <div key={`ht-${d.id}`} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">
+              <div key={`ht-${d.id}`} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
                     Đầu Lô tô — {d.station_name}
                   </span>
-                  <span className="text-[11px] text-slate-500 font-mono">0–9</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">0–9</span>
                 </div>
                 <table className="w-full text-xs">
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {Array.from({ length: 10 }, (_, digit) => {
                       const vals = byHead[String(digit)];
                       return (
                         <tr key={digit}>
-                          <td className="py-1.5 px-3 w-12 font-mono font-bold text-red-700 bg-slate-50/60 border-r border-slate-100">
+                          <td className="py-1.5 px-3 w-12 font-mono font-bold text-red-700 dark:text-red-400 bg-slate-50/60 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                             Đầu {digit}
                           </td>
-                          <td className="py-1.5 px-3 font-mono tabular-nums text-slate-800">
-                            {vals.length > 0 ? vals.join(', ') : <span className="text-slate-300">—</span>}
+                          <td className="py-1.5 px-3 font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                            {vals.length > 0 ? vals.join(', ') : <span className="text-slate-300 dark:text-slate-600">—</span>}
                           </td>
                         </tr>
                       );
@@ -403,7 +409,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
     const draw = draws[0];
     if (!draw) {
       return (
-        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center text-slate-500 dark:text-slate-400">
           Chưa có kết quả XSKT Miền Bắc ngày này.
         </div>
       );
@@ -424,16 +430,16 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
     ];
 
     return (
-      <div className="space-y-5">
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-4 sm:space-y-5">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2.5">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 XSKT Miền Bắc ({draw.station_name}) — {weekdayLabel}, ngày {formatDateVN(draw.draw_date)}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                 27 giải thưởng · Mã ký hiệu ĐB:{' '}
-                <span className="font-mono font-semibold text-amber-800">
+                <span className="font-mono font-semibold text-amber-800 dark:text-amber-300">
                   {(prizes.symbols || []).join(' · ')}
                 </span>
               </p>
@@ -441,28 +447,28 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
             {onSaveToTicketBook && (
               <button
                 onClick={() => onSaveToTicketBook('XSKT_MB', draw.station_code)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-brand text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
               >
                 <Ticket className="w-3.5 h-3.5" />
-                Lưu tờ vé Miền Bắc vào sổ
+                Lưu tờ vé Miền Bắc
               </button>
             )}
           </div>
 
-          <div className="divide-y divide-slate-200">
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {rows.map((r) => (
               <div
                 key={r.label}
-                className={`flex items-center ${r.isSpecial ? 'bg-amber-50/50' : ''}`}
+                className={`flex items-center ${r.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}`}
               >
                 <div
-                  className={`w-28 sm:w-32 shrink-0 px-4 py-3 text-xs font-semibold border-r border-slate-200 ${
-                    r.isSpecial ? 'text-red-700' : 'text-slate-600'
+                  className={`w-24 sm:w-32 shrink-0 px-3 sm:px-4 py-3 text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
+                    r.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {r.label}
                 </div>
-                <div className={`flex-1 grid ${r.cols} gap-y-2 gap-x-3 px-4 py-3 text-center`}>
+                <div className={`flex-1 grid ${r.cols} gap-y-2 gap-x-2 sm:gap-x-3 px-2.5 sm:px-4 py-3 text-center`}>
                   {r.nums.map((n, idx) => (
                     <NumberCell key={idx} value={n} mode={viewMode} isSpecial={r.isSpecial} />
                   ))}
@@ -474,18 +480,18 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
         {/* Bảng Đầu & Đuôi Lô tô Miền Bắc */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-900">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-xs font-bold text-slate-900 dark:text-white">
               Bảng Đầu Lô tô (0–9) — XSMB {formatDateVN(draw.draw_date)}
             </div>
             <table className="w-full text-xs">
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {Array.from({ length: 10 }, (_, d) => (
                   <tr key={d}>
-                    <td className="py-2 px-3.5 w-16 font-mono font-bold text-red-700 bg-slate-50/60 border-r border-slate-100">
+                    <td className="py-2 px-3.5 w-16 font-mono font-bold text-red-700 dark:text-red-400 bg-slate-50/60 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                       Đầu {d}
                     </td>
-                    <td className="py-2 px-3.5 font-mono tabular-nums text-slate-800">
+                    <td className="py-2 px-3.5 font-mono tabular-nums text-slate-800 dark:text-slate-200">
                       {byHead[String(d)].length > 0 ? byHead[String(d)].join(', ') : '—'}
                     </td>
                   </tr>
@@ -493,18 +499,18 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
               </tbody>
             </table>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-900">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-xs font-bold text-slate-900 dark:text-white">
               Bảng Đuôi Lô tô (0–9) — XSMB {formatDateVN(draw.draw_date)}
             </div>
             <table className="w-full text-xs">
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {Array.from({ length: 10 }, (_, d) => (
                   <tr key={d}>
-                    <td className="py-2 px-3.5 w-16 font-mono font-bold text-amber-800 bg-slate-50/60 border-r border-slate-100">
+                    <td className="py-2 px-3.5 w-16 font-mono font-bold text-amber-800 dark:text-amber-300 bg-slate-50/60 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                       Đuôi {d}
                     </td>
-                    <td className="py-2 px-3.5 font-mono tabular-nums text-slate-800">
+                    <td className="py-2 px-3.5 font-mono tabular-nums text-slate-800 dark:text-slate-200">
                       {byTail[String(d)].length > 0 ? byTail[String(d)].join(', ') : '—'}
                     </td>
                   </tr>
@@ -518,10 +524,10 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Thanh điều hướng sản phẩm & chế độ xem số */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 bg-white dark:bg-slate-900 p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
           {(
             [
               { id: 'MN', label: 'Miền Nam' },
@@ -535,10 +541,10 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === t.id
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-brand text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {t.label}
@@ -546,11 +552,11 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {(activeTab === 'MN' || activeTab === 'MT' || activeTab === 'MB') && (
             <>
-              <div className="flex items-center gap-1.5 text-xs text-slate-600">
-                <Calendar className="w-4 h-4 text-slate-400" />
+              <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                 <select
                   value={
                     activeTab === 'MN'
@@ -565,7 +571,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     else setSelectedMbDate(e.target.value);
                   }}
                   aria-label="Chọn ngày mở thưởng"
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                  className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
                 >
                   {(activeTab === 'MN' ? mnDates : activeTab === 'MT' ? mtDates : mbDates)
                     .slice(0, 30)
@@ -580,7 +586,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
                 {(
                   [
                     { id: 'FULL', label: 'Đầy đủ' },
@@ -593,8 +599,8 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     onClick={() => setViewMode(m.id)}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                       viewMode === m.id
-                        ? 'bg-white text-red-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {m.label}
@@ -613,9 +619,9 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 ? `Nguồn: ${syncStatus.sources.join(' · ')} · Cập nhật lúc ${new Date(syncStatus.lastSyncedAt).toLocaleTimeString('vi-VN')}`
                 : 'Tải kết quả mở thưởng mới nhất'
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-red-600 ${syncStatus.syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-brand ${syncStatus.syncing ? 'animate-spin' : ''}`} />
             {syncStatus.syncing ? 'Đang đồng bộ...' : 'Cập nhật KQ thật'}
           </button>
         </div>
@@ -629,8 +635,8 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
       {/* TAB 4: VIETLOTT */}
       {activeTab === 'VIETLOTT' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 p-1 bg-slate-200/60 rounded-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg overflow-x-auto no-scrollbar max-w-full">
               {(
                 [
                   { id: 'POWER_655', label: 'Power 6/55' },
@@ -644,8 +650,8 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   onClick={() => setVietlottSub(g.id)}
                   className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     vietlottSub === g.id
-                      ? 'bg-white text-red-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {g.label}
@@ -658,7 +664,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
               >
                 <Ticket className="w-3.5 h-3.5" />
-                Lưu vé {getGameLabel(vietlottSub)} vào sổ
+                Lưu vé {getGameLabel(vietlottSub)}
               </button>
             )}
           </div>
@@ -670,27 +676,27 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
               return (
                 <div
                   key={draw.id}
-                  className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5"
+                  className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100 dark:border-slate-800">
                     <div>
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                         {draw.station_name} · Kỳ quay {draw.draw_period}
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                         {wd}, ngày {formatDateVN(draw.draw_date)} · Công bố {draw.published_at.slice(11, 16)}
                       </p>
                     </div>
                     {draw.jackpot1 && (
                       <div className="text-right">
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           {draw.game_type === 'POWER_655' ? 'Jackpot 1 tích lũy' : 'Giá trị Jackpot'}
                         </p>
-                        <p className="text-lg font-extrabold text-amber-700 font-mono tabular-nums">
+                        <p className="text-lg font-extrabold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
                           {formatBillionVND(draw.jackpot1)}
                         </p>
                         {draw.jackpot2 && (
-                          <p className="text-xs text-slate-600 font-mono tabular-nums">
+                          <p className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                             Jackpot 2: {formatBillionVND(draw.jackpot2)}
                           </p>
                         )}
@@ -700,21 +706,21 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
                   {/* Mega 6/45 & Power 6/55 */}
                   {(draw.game_type === 'MEGA_645' || draw.game_type === 'POWER_655') && (
-                    <div className="pt-4 flex flex-wrap items-center gap-2.5">
+                    <div className="pt-4 flex flex-wrap items-center gap-2 sm:gap-2.5">
                       {vp.numbers.map((b, i) => (
                         <span
                           key={i}
-                          className="w-11 h-11 rounded-full bg-red-600 text-white font-mono font-bold text-base flex items-center justify-center tabular-nums shadow-xs"
+                          className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-brand text-white font-mono font-bold text-sm sm:text-base flex items-center justify-center tabular-nums shadow-xs"
                         >
                           {b}
                         </span>
                       ))}
                       {vp.specialBall && (
                         <>
-                          <span className="text-slate-300 font-bold px-1">|</span>
+                          <span className="text-slate-300 dark:text-slate-600 font-bold px-1">|</span>
                           <span
                             title="Bóng đặc biệt (Jackpot 2)"
-                            className="w-11 h-11 rounded-full bg-amber-500 text-slate-950 font-mono font-extrabold text-base flex items-center justify-center tabular-nums ring-2 ring-amber-200"
+                            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-amber-500 text-slate-950 font-mono font-extrabold text-sm sm:text-base flex items-center justify-center tabular-nums ring-2 ring-amber-200 dark:ring-amber-700/60"
                           >
                             {vp.specialBall}
                           </span>
@@ -726,27 +732,27 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   {/* Max 3D */}
                   {vp.max3d && (
                     <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-center">
-                      <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200">
-                        <p className="text-xs font-semibold text-red-700">Giải Đặc Biệt</p>
-                        <p className="mt-1.5 text-lg font-extrabold font-mono text-red-700 tabular-nums">
+                      <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
+                        <p className="text-xs font-semibold text-red-700 dark:text-red-400">Giải Đặc Biệt</p>
+                        <p className="mt-1.5 text-lg font-extrabold font-mono text-red-700 dark:text-red-400 tabular-nums">
                           {vp.max3d.db.join(' · ')}
                         </p>
                       </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-semibold text-slate-600">Giải Nhất (4 số)</p>
-                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 tabular-nums">
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">Giải Nhất (4 số)</p>
+                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 dark:text-white tabular-nums">
                           {vp.max3d.g1.join(' · ')}
                         </p>
                       </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-semibold text-slate-600">Giải Nhì (6 số)</p>
-                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 tabular-nums">
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">Giải Nhì (6 số)</p>
+                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 dark:text-white tabular-nums">
                           {vp.max3d.g2.join(' · ')}
                         </p>
                       </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-semibold text-slate-600">Giải Ba (8 số)</p>
-                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 tabular-nums">
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">Giải Ba (8 số)</p>
+                        <p className="mt-1.5 text-sm font-bold font-mono text-slate-900 dark:text-white tabular-nums">
                           {vp.max3d.g3.join(' · ')}
                         </p>
                       </div>
@@ -760,23 +766,23 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                         {vp.numbers.map((b, i) => (
                           <span
                             key={i}
-                            className="h-9 rounded-lg bg-slate-900 text-white font-mono font-bold text-sm flex items-center justify-center tabular-nums"
+                            className="h-9 rounded-lg bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 text-white font-mono font-bold text-sm flex items-center justify-center tabular-nums"
                           >
                             {b}
                           </span>
                         ))}
                       </div>
                       {vp.kenoStats && (
-                        <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pt-1">
+                        <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-slate-600 dark:text-slate-400 pt-1">
                           <span>
-                            Phân loại Lớn/Nhỏ:{' '}
-                            <strong className="text-red-700">{vp.kenoStats.bigSmallLabel}</strong> (
+                            Lớn/Nhỏ:{' '}
+                            <strong className="text-red-700 dark:text-red-400">{vp.kenoStats.bigSmallLabel}</strong> (
                             {vp.kenoStats.bigCount} Lớn / {vp.kenoStats.smallCount} Nhỏ)
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            Phân loại Chẵn/Lẻ:{' '}
-                            <strong className="text-amber-700">{vp.kenoStats.evenOddLabel}</strong> (
+                            Chẵn/Lẻ:{' '}
+                            <strong className="text-amber-700 dark:text-amber-400">{vp.kenoStats.evenOddLabel}</strong> (
                             {vp.kenoStats.evenCount} Chẵn / {vp.kenoStats.oddCount} Lẻ)
                           </span>
                         </div>
@@ -792,24 +798,24 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
       {/* TAB 5: CÔNG CỤ DÒ VÉ SỐ THÔNG MINH */}
       {activeTab === 'CHECKER' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
           <form
             onSubmit={handleRunTicketCheck}
-            className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-4"
+            className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4"
           >
             <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileSearch className="w-5 h-5 text-red-600" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <FileSearch className="w-5 h-5 text-brand" />
                 Dò vé số tự động &amp; tính thuế TNCN
               </h2>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 Hỗ trợ dò cùng lúc nhiều vé (mỗi vé một dòng). Tự động tính thuế TNCN 10% phần vượt 10 triệu đồng.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Loại hình</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Loại hình</label>
                 <select
                   value={checkerGame}
                   onChange={(e) => {
@@ -817,7 +823,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     setCheckerGame(g);
                     setCheckerResults(null);
                   }}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500/20"
                 >
                   <option value="XSKT_MN">XSKT Miền Nam</option>
                   <option value="XSKT_MT">XSKT Miền Trung</option>
@@ -831,11 +837,11 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
               {checkerGame.startsWith('XSKT') && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Ngày mở thưởng</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Ngày mở thưởng</label>
                   <select
                     value={checkerDate}
                     onChange={(e) => setCheckerDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums bg-white"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     {mnDates.slice(0, 30).map((iso) => (
                       <option key={iso} value={iso}>
@@ -848,7 +854,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 {checkerGame.startsWith('XSKT') ? 'Chọn nhà đài' : 'Chọn kỳ quay'}
               </label>
               <select
@@ -857,7 +863,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   const chosen = checkerAvailableDraws.find((d) => d.id === e.target.value);
                   if (chosen) setCheckerStation(chosen.id);
                 }}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               >
                 {checkerAvailableDraws.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -869,7 +875,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Nhập dãy số vé (nhiều vé mỗi dòng 1 vé)
                 </label>
                 {activeCheckerDraw && (
@@ -887,7 +893,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                         setCheckerInput(`${db}\n1234${g8}\n999999`);
                       }
                     }}
-                    className="text-[11px] font-semibold text-red-700 hover:underline flex items-center gap-1"
+                    className="text-[11px] font-semibold text-brand hover:underline flex items-center gap-1"
                   >
                     <Sparkles className="w-3 h-3" />
                     Điền thử vé trúng mẫu
@@ -903,48 +909,48 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     ? 'VD:\n482968\n109279'
                     : 'VD: 04 12 23 31 40 44'
                 }
-                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
               />
             </div>
 
             {checkerError && (
-              <p className="text-xs font-medium text-red-600">{checkerError}</p>
+              <p className="text-xs font-medium text-red-600 dark:text-red-400">{checkerError}</p>
             )}
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition-colors"
+              className="w-full py-2.5 px-4 rounded-lg bg-brand hover:opacity-95 text-white font-semibold text-sm transition-opacity"
             >
               Dò kết quả ngay
             </button>
           </form>
 
-          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5">
-            <h3 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white pb-3 border-b border-slate-100 dark:border-slate-800">
               Kết quả đối chiếu chi tiết
             </h3>
             {!checkerResults ? (
-              <div className="py-12 text-center text-slate-400 text-sm">
+              <div className="py-12 text-center text-slate-400 dark:text-slate-500 text-sm">
                 Nhập dãy số vé bên trái (hoặc bấm "Điền thử vé trúng mẫu") để hệ thống đối chiếu toàn bộ hạng giải và tính thuế TNCN.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 mt-2">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 mt-2">
                 {checkerResults.map((res, idx) => (
                   <div key={idx} className="py-4">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         {res.matched ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                          <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         ) : (
-                          <XCircle className="w-5 h-5 text-slate-400 shrink-0" />
+                          <XCircle className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" />
                         )}
-                        <span className="font-mono font-bold text-base text-slate-900 tabular-nums">
+                        <span className="font-mono font-bold text-base text-slate-900 dark:text-white tabular-nums">
                           {res.ticketNumber}
                         </span>
                       </div>
                       <span
                         className={`text-xs font-bold ${
-                          res.matched ? 'text-emerald-700' : 'text-slate-500'
+                          res.matched ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {res.matched ? `TRÚNG ${res.matches.length} HẠNG GIẢI` : 'Chưa trúng thưởng'}
@@ -952,33 +958,33 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     </div>
 
                     {res.matched && (
-                      <div className="mt-3 rounded-lg bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2 text-xs">
+                      <div className="mt-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 p-3.5 space-y-2 text-xs">
                         {res.matches.map((m, mi) => (
                           <div key={mi} className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-800">
-                              {m.tier} (Khớp <span className="font-mono text-red-700">{m.matchedNumber}</span>)
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {m.tier} (Khớp <span className="font-mono text-red-700 dark:text-red-400">{m.matchedNumber}</span>)
                             </span>
-                            <span className="font-mono font-bold text-slate-900 tabular-nums">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                               {formatVND(m.grossPrize)}
                             </span>
                           </div>
                         ))}
-                        <div className="border-t border-emerald-200 pt-2 mt-2 grid grid-cols-3 gap-2 text-xs">
+                        <div className="border-t border-emerald-200 dark:border-emerald-800/60 pt-2 mt-2 grid grid-cols-3 gap-2 text-xs">
                           <div>
-                            <span className="text-slate-500 block">Tổng trước thuế</span>
-                            <span className="font-mono font-bold text-slate-900 tabular-nums">
+                            <span className="text-slate-500 dark:text-slate-400 block">Tổng trước thuế</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                               {formatVND(res.totalGross)}
                             </span>
                           </div>
                           <div>
-                            <span className="text-slate-500 block">Thuế TNCN (10% &gt; 10tr)</span>
-                            <span className="font-mono font-bold text-amber-700 tabular-nums">
+                            <span className="text-slate-500 dark:text-slate-400 block">Thuế TNCN (10% &gt; 10tr)</span>
+                            <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                               -{formatVND(res.totalTax)}
                             </span>
                           </div>
                           <div className="text-right">
-                            <span className="text-slate-500 block">Thực nhận</span>
-                            <span className="font-mono font-extrabold text-emerald-700 tabular-nums">
+                            <span className="text-slate-500 dark:text-slate-400 block">Thực nhận</span>
+                            <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
                               {formatVND(res.totalNet)}
                             </span>
                           </div>
@@ -995,32 +1001,32 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
 
       {/* TAB 6: KHO LƯU TRỮ LỊCH SỬ (ARCHIVE EXPLORER) */}
       {activeTab === 'ARCHIVE' && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
                   Kho lưu trữ kết quả lịch sử (65+ kỳ dữ liệu)
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Lọc theo khoảng ngày, thứ trong tuần, nhà đài hoặc mã kỳ quay Vietlott và xuất CSV.
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Lọc theo khoảng ngày, thứ trong tuần, nhà đài hoặc mã kỳ quay Vietlott và xuất CSV/Excel.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   onClick={handleExportArchiveCsv}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Xuất CSV ({archiveRows.length})
                 </button>
                 <button
                   onClick={handleExportArchiveExcel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
                   Xuất Excel (.xls)
-                  {!isPro && <Crown className="w-3.5 h-3.5 text-amber-400" />}
+                  {!isPro && <Crown className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />}
                 </button>
               </div>
             </div>
@@ -1033,7 +1039,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   setArchStation('ALL');
                 }}
                 aria-label="Lọc khu vực"
-                className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs bg-white"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-xs bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100"
               >
                 <option value="ALL">Tất cả khu vực</option>
                 <option value="MN">Miền Nam</option>
@@ -1046,7 +1052,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 value={archStation}
                 onChange={(e) => setArchStation(e.target.value)}
                 aria-label="Lọc nhà đài"
-                className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs bg-white"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-xs bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100"
               >
                 <option value="ALL">Tất cả nhà đài</option>
                 {ALL_STATIONS.filter((s) => archRegion === 'ALL' || s.region === archRegion).map(
@@ -1064,7 +1070,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   setArchWeekday(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
                 }
                 aria-label="Lọc thứ trong tuần"
-                className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs bg-white"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-xs bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100"
               >
                 <option value="ALL">Mọi thứ trong tuần</option>
                 {[1, 2, 3, 4, 5, 6, 0].map((wd) => (
@@ -1079,33 +1085,33 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                 value={archDateFrom}
                 onChange={(e) => setArchDateFrom(e.target.value)}
                 aria-label="Từ ngày"
-                className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-mono"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 px-2.5 py-2 text-xs font-mono"
               />
               <input
                 type="date"
                 value={archDateTo}
                 onChange={(e) => setArchDateTo(e.target.value)}
                 aria-label="Đến ngày"
-                className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-mono"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 px-2.5 py-2 text-xs font-mono"
               />
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-2.5" />
                 <input
                   type="text"
                   value={archPeriodQuery}
                   onChange={(e) => setArchPeriodQuery(e.target.value)}
                   placeholder="Mã kỳ (#012...) / đài"
-                  className="w-full rounded-lg border border-slate-200 pl-8 pr-2.5 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 pl-8 pr-2.5 py-2 text-xs"
                 />
               </div>
             </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-xs min-w-[600px]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                   <th className="py-2.5 px-4">Ngày quay</th>
                   <th className="py-2.5 px-4">Thứ</th>
                   <th className="py-2.5 px-4">Nhà đài / Sản phẩm</th>
@@ -1114,7 +1120,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                   <th className="py-2.5 px-4 text-right">Jackpot</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {archiveRows.map((r) => {
                   const wd = WEEKDAY_LABELS[new Date(`${r.draw_date}T12:00:00+07:00`).getDay()];
                   let mainStr = '';
@@ -1129,22 +1135,22 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
                     mainStr = (r.prizes_json as XsktPrizes).db?.[0] || '';
                   }
                   return (
-                    <tr key={r.id} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-800">
+                    <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-800 dark:text-slate-200">
                         {formatDateVN(r.draw_date)}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-600">{wd}</td>
-                      <td className="py-2.5 px-4 font-semibold text-slate-900">
+                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{wd}</td>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-white">
                         {r.station_name}
-                        <span className="text-slate-400 font-normal ml-1.5">· {r.region}</span>
+                        <span className="text-slate-400 dark:text-slate-500 font-normal ml-1.5">· {r.region}</span>
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-slate-600 tabular-nums">
+                      <td className="py-2.5 px-4 font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                         {r.draw_period}
                       </td>
-                      <td className="py-2.5 px-4 font-mono font-bold text-red-700 tabular-nums">
+                      <td className="py-2.5 px-4 font-mono font-bold text-red-700 dark:text-red-400 tabular-nums">
                         {mainStr}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-amber-700 font-semibold">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
                         {r.jackpot1 ? formatBillionVND(r.jackpot1) : '—'}
                       </td>
                     </tr>
@@ -1156,7 +1162,7 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
         </div>
       )}
 
-      {/* Vị trí hiển thị quảng cáo hợp pháp (Tự động ẩn với Gói Pro) */}
+      {/* Vị trí hiển thị quảng cáo (Tự động ẩn với Gói Pro) */}
       <AdSlotBanner isPro={isPro} onOpenPro={onOpenPro} slotId="xosovn-results-main" />
     </div>
   );

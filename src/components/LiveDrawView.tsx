@@ -306,36 +306,36 @@ export const LiveDrawView: React.FC = () => {
   ).padStart(2, '0')}:${String(vnNow.getSeconds()).padStart(2, '0')}`;
 
   return (
-    <div className="space-y-5 relative">
+    <div className="space-y-4 sm:space-y-5 relative">
       {/* Thanh đồng hồ đếm ngược UTC+7 (Live Schedule Bar) */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-red-600" />
-            <h2 className="text-sm font-bold text-slate-900">
+            <Radio className="w-4 h-4 text-brand" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Lịch mở thưởng trực tuyến hôm nay ({formatDateVN(formatDateISO(vnNow))})
             </h2>
           </div>
-          <div className="text-xs text-slate-600 font-mono tabular-nums">
-            Giờ Việt Nam (UTC+7): <strong className="text-slate-900">{vnTimeString}</strong>
+          <div className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+            Giờ Việt Nam (UTC+7): <strong className="text-slate-900 dark:text-white">{vnTimeString}</strong>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mt-3">
           {scheduleStatuses.map((st) => (
             <div
               key={st.id}
               className={`rounded-lg border p-3 ${
                 st.state === 'LIVE'
-                  ? 'border-red-300 bg-red-50/70'
+                  ? 'border-red-300 dark:border-red-800/80 bg-red-50/70 dark:bg-red-950/30'
                   : st.state === 'UPCOMING'
-                  ? 'border-amber-200 bg-amber-50/40'
-                  : 'border-slate-200 bg-slate-50/60'
+                  ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/25'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900">{st.label}</span>
-                <span className="text-xs font-mono text-slate-500 tabular-nums">{st.drawTime}</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">{st.label}</span>
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">{st.drawTime}</span>
               </div>
               <div className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold tabular-nums">
                 {st.state === 'LIVE' && (
@@ -344,10 +344,10 @@ export const LiveDrawView: React.FC = () => {
                 <span
                   className={
                     st.state === 'LIVE'
-                      ? 'text-red-700'
+                      ? 'text-red-700 dark:text-red-400'
                       : st.state === 'UPCOMING'
-                      ? 'text-amber-800'
-                      : 'text-emerald-700'
+                      ? 'text-amber-800 dark:text-amber-300'
+                      : 'text-emerald-700 dark:text-emerald-400'
                   }
                 >
                   {st.state === 'LIVE'
@@ -363,64 +363,62 @@ export const LiveDrawView: React.FC = () => {
       </div>
 
       {/* Thanh điều khiển Tường thuật & Giả lập Quay thưởng Live */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
-            {(
-              [
-                { id: 'MN_3_STATIONS', label: 'XSKT Miền Nam (3 đài)' },
-                { id: 'MB_27_PRIZES', label: 'XSKT Miền Bắc (27 giải)' },
-                { id: 'POWER_655', label: 'Vietlott Power 6/55' },
-              ] as { id: SimMode; label: string }[]
-            ).map((m) => (
-              <button
-                key={m.id}
-                onClick={() => {
-                  stopSimulator();
-                  setSimMode(m.id);
-                  setIsCompleted(false);
-                }}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  simMode === m.id
-                    ? 'bg-white text-red-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto no-scrollbar max-w-full">
+          {(
+            [
+              { id: 'MN_3_STATIONS', label: 'XSKT Miền Nam (3 đài)' },
+              { id: 'MB_27_PRIZES', label: 'XSKT Miền Bắc (27 giải)' },
+              { id: 'POWER_655', label: 'Vietlott Power 6/55' },
+            ] as { id: SimMode; label: string }[]
+          ).map((m) => (
+            <button
+              key={m.id}
+              onClick={() => {
+                stopSimulator();
+                setSimMode(m.id);
+                setIsCompleted(false);
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                simMode === m.id
+                  ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSoundEnabled((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-red-600" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-brand" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
             {soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}
           </button>
 
           <button
             onClick={() => setShowPipStream((p) => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            <Tv className="w-4 h-4 text-slate-600" />
-            {showPipStream ? 'Ẩn Livestream PiP' : 'Mở Livestream PiP'}
+            <Tv className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+            {showPipStream ? 'Ẩn PiP' : 'Mở PiP'}
           </button>
 
           {!isRunning ? (
             <button
               onClick={startLiveSimulation}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand hover:opacity-95 text-white text-xs font-bold transition-opacity whitespace-nowrap shrink-0"
             >
               {isCompleted ? <RotateCcw className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              {isCompleted ? 'Chạy lại phiên quay Live' : 'Chạy thử quay thưởng Live'}
+              {isCompleted ? 'Chạy lại phiên Live' : 'Chạy thử quay Live'}
             </button>
           ) : (
             <button
               onClick={stopSimulator}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
             >
               <Square className="w-3.5 h-3.5" />
               Dừng giả lập
@@ -430,12 +428,12 @@ export const LiveDrawView: React.FC = () => {
       </div>
 
       {/* Màn hình tường thuật trực tiếp (Real-time Draw Board) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {isRunning && <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />}
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 {simMode === 'MN_3_STATIONS'
                   ? 'Trường quay trực tiếp XSKT Miền Nam (Giải 8 → Đặc Biệt)'
                   : simMode === 'MB_27_PRIZES'
@@ -443,7 +441,7 @@ export const LiveDrawView: React.FC = () => {
                   : 'Trường quay trực tiếp Vietlott Power 6/55'}
               </h3>
             </div>
-            <span className="text-xs font-semibold text-slate-500">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {isRunning ? 'Đang quay thưởng...' : isCompleted ? 'Đã hoàn tất mở thưởng' : 'Sẵn sàng mô phỏng'}
             </span>
           </div>
@@ -451,18 +449,18 @@ export const LiveDrawView: React.FC = () => {
           {/* 1. MN 3 ĐÀI SONG SONG */}
           {simMode === 'MN_3_STATIONS' && (
             <div className="overflow-x-auto">
-              <table className="w-full text-center border-collapse min-w-[480px]">
+              <table className="w-full text-center border-collapse min-w-[460px]">
                 <thead>
-                  <tr className="bg-slate-100/70 border-b border-slate-200 text-xs font-bold text-slate-700">
-                    <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200">Giải</th>
+                  <tr className="bg-slate-100/70 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
+                    <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">Giải</th>
                     {todayStations.map((st) => (
-                      <th key={st.code} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200">
+                      <th key={st.code} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700">
                         {st.name}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {(
                     [
                       { key: 'g8', label: 'Giải 8', digits: 2, slots: 1 },
@@ -476,10 +474,10 @@ export const LiveDrawView: React.FC = () => {
                       { key: 'db', label: 'Đặc Biệt', digits: 6, slots: 1, isSpecial: true },
                     ] as { key: keyof XsktPrizes; label: string; digits: number; slots: number; isSpecial?: boolean }[]
                   ).map((row) => (
-                    <tr key={row.key} className={row.isSpecial ? 'bg-amber-50/50' : ''}>
+                    <tr key={row.key} className={row.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}>
                       <td
-                        className={`py-2 px-3 text-left text-xs font-semibold border-r border-slate-200 ${
-                          row.isSpecial ? 'text-red-700' : 'text-slate-600'
+                        className={`py-2 px-3 text-left text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
+                          row.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         {row.label}
@@ -489,7 +487,7 @@ export const LiveDrawView: React.FC = () => {
                           ((mnLiveBoard[st.code]?.[row.key] as string[]) ||
                             Array(row.slots).fill(''));
                         return (
-                          <td key={st.code} className="py-2 px-2 border-r last:border-r-0 border-slate-200">
+                          <td key={st.code} className="py-2 px-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800">
                             <div className="flex flex-col items-center gap-1">
                               {arr.map((val, idx) => {
                                 const cellKey = `${st.code}-${row.key}-${idx}`;
@@ -500,9 +498,9 @@ export const LiveDrawView: React.FC = () => {
                                     key={idx}
                                     className={`font-mono tabular-nums px-1.5 rounded ${
                                       row.isSpecial
-                                        ? 'text-xl font-extrabold text-red-700'
-                                        : 'text-sm sm:text-base font-bold text-slate-900'
-                                    } ${isRolling ? 'text-amber-600 animate-digit-roll bg-amber-50' : ''} ${
+                                        ? 'text-xl font-extrabold text-red-700 dark:text-red-400'
+                                        : 'text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100'
+                                    } ${isRolling ? 'text-amber-600 dark:text-amber-300 animate-digit-roll bg-amber-50 dark:bg-amber-950/60' : ''} ${
                                       justLocked ? 'animate-lock-flash' : ''
                                     }`}
                                   >
@@ -528,7 +526,7 @@ export const LiveDrawView: React.FC = () => {
 
           {/* 2. MB 27 GIẢI */}
           {simMode === 'MB_27_PRIZES' && (
-            <div className="divide-y divide-slate-200">
+            <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {(
                 [
                   { key: 'db', label: 'Đặc Biệt', slots: 1, digits: 5, cols: 'grid-cols-1', isSpecial: true },
@@ -551,8 +549,12 @@ export const LiveDrawView: React.FC = () => {
                 const arr = (mbLiveBoard[r.key] as string[]) || [];
                 const slots = Array.from({ length: r.slots }, (_, i) => arr[i] || '');
                 return (
-                  <div key={r.key} className={`flex items-center ${r.isSpecial ? 'bg-amber-50/50' : ''}`}>
-                    <div className="w-28 shrink-0 px-3.5 py-2.5 text-xs font-semibold text-slate-600 border-r border-slate-200">
+                  <div key={r.key} className={`flex items-center ${r.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}`}>
+                    <div
+                      className={`w-24 sm:w-28 shrink-0 px-3 py-2.5 text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
+                        r.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
                       {r.label}
                     </div>
                     <div className={`flex-1 grid ${r.cols} gap-2 px-3 py-2.5 text-center`}>
@@ -562,8 +564,10 @@ export const LiveDrawView: React.FC = () => {
                           <span
                             key={idx}
                             className={`font-mono tabular-nums ${
-                              r.isSpecial ? 'text-xl font-extrabold text-red-700' : 'text-base font-bold text-slate-900'
-                            } ${isRolling ? 'text-amber-600 animate-digit-roll' : ''}`}
+                              r.isSpecial
+                                ? 'text-xl font-extrabold text-red-700 dark:text-red-400'
+                                : 'text-base font-bold text-slate-900 dark:text-slate-100'
+                            } ${isRolling ? 'text-amber-600 dark:text-amber-300 animate-digit-roll' : ''}`}
                           >
                             {isRolling
                               ? String((rollingTick * 6131 + idx * 97) % Math.pow(10, r.digits)).padStart(
@@ -583,49 +587,49 @@ export const LiveDrawView: React.FC = () => {
 
           {/* 3. VIETLOTT POWER 6/55 */}
           {simMode === 'POWER_655' && (
-            <div className="p-6 sm:p-8 text-center space-y-6">
+            <div className="p-5 sm:p-8 text-center space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg mx-auto">
-                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200">
-                  <p className="text-xs text-red-700 font-semibold">Jackpot 1 ước tính</p>
-                  <p className="text-xl font-extrabold text-red-700 font-mono tabular-nums mt-0.5">
+                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
+                  <p className="text-xs text-red-700 dark:text-red-400 font-semibold">Jackpot 1 ước tính</p>
+                  <p className="text-xl font-extrabold text-red-700 dark:text-red-400 font-mono tabular-nums mt-0.5">
                     {formatBillionVND(jackpots.power655J1)}
                   </p>
                 </div>
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <p className="text-xs text-amber-800 font-semibold">Jackpot 2 ước tính</p>
-                  <p className="text-xl font-extrabold text-amber-800 font-mono tabular-nums mt-0.5">
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
+                  <p className="text-xs text-amber-800 dark:text-amber-300 font-semibold">Jackpot 2 ước tính</p>
+                  <p className="text-xl font-extrabold text-amber-800 dark:text-amber-300 font-mono tabular-nums mt-0.5">
                     {formatBillionVND(jackpots.power655J2)}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
                 {Array.from({ length: 6 }, (_, i) => {
                   const locked = powerBalls[i];
                   const rolling = powerRollingIndex === i;
                   return (
                     <div
                       key={i}
-                      className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-xl tabular-nums transition-transform ${
+                      className={`w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-lg sm:text-xl tabular-nums transition-transform ${
                         locked
-                          ? 'bg-red-600 text-white shadow-md animate-lock-flash'
+                          ? 'bg-brand text-white shadow-md animate-lock-flash'
                           : rolling
-                          ? 'bg-amber-100 text-amber-800 border-2 border-amber-500 animate-digit-roll'
-                          : 'bg-slate-100 text-slate-400 border border-slate-200'
+                          ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border-2 border-amber-500 animate-digit-roll'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {locked || (rolling ? String(((rollingTick * 17 + i * 7) % 55) + 1).padStart(2, '0') : '?')}
                     </div>
                   );
                 })}
-                <span className="text-slate-300 font-bold text-2xl px-1">|</span>
+                <span className="text-slate-300 dark:text-slate-600 font-bold text-2xl px-1">|</span>
                 <div
-                  className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-xl tabular-nums ${
+                  className={`w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-lg sm:text-xl tabular-nums ${
                     powerSpecial
-                      ? 'bg-amber-500 text-slate-950 ring-4 ring-amber-200 animate-lock-flash'
+                      ? 'bg-amber-500 text-slate-950 ring-4 ring-amber-200 dark:ring-amber-700/60 animate-lock-flash'
                       : powerRollingIndex === 6
-                      ? 'bg-amber-100 text-amber-800 border-2 border-amber-500 animate-digit-roll'
-                      : 'bg-amber-50 text-amber-400 border border-amber-200'
+                      ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border-2 border-amber-500 animate-digit-roll'
+                      : 'bg-amber-50 dark:bg-amber-950/30 text-amber-400 border border-amber-200 dark:border-amber-800/60'
                   }`}
                 >
                   {powerSpecial ||
@@ -635,8 +639,8 @@ export const LiveDrawView: React.FC = () => {
                 </div>
               </div>
 
-              <p className="text-xs text-slate-500">
-                Bấm nút <strong>"Chạy thử quay thưởng Live"</strong> phía trên để xem hiệu ứng lồng cầu mở lần lượt 6 bóng chính và 1 bóng Đặc biệt.
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bấm nút <strong>"Chạy thử quay Live"</strong> phía trên để xem hiệu ứng lồng cầu mở lần lượt 6 bóng chính và 1 bóng Đặc biệt.
               </p>
             </div>
           )}
@@ -645,26 +649,26 @@ export const LiveDrawView: React.FC = () => {
         {/* Cột phải: Thống kê Đầu-Đuôi Live + Khung Livestream Video/Audio PiP */}
         <div className="lg:col-span-4 space-y-4">
           {simMode !== 'POWER_655' && (
-            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-white">
                   Bảng Đầu Lô tô (Cập nhật Live)
                 </span>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {simMode === 'MN_3_STATIONS' ? todayStations[0]?.name : 'Miền Bắc'}
                 </span>
               </div>
               <table className="w-full text-xs">
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {Array.from({ length: 10 }, (_, d) => {
                     const vals = liveHeadTail.byHead[String(d)];
                     return (
                       <tr key={d}>
-                        <td className="py-1.5 px-3 w-14 font-mono font-bold text-red-700 bg-slate-50/70 border-r border-slate-100">
+                        <td className="py-1.5 px-3 w-14 font-mono font-bold text-red-700 dark:text-red-400 bg-slate-50/70 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                           Đầu {d}
                         </td>
-                        <td className="py-1.5 px-3 font-mono tabular-nums text-slate-800">
-                          {vals.length > 0 ? vals.join(', ') : <span className="text-slate-300">—</span>}
+                        <td className="py-1.5 px-3 font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                          {vals.length > 0 ? vals.join(', ') : <span className="text-slate-300 dark:text-slate-600">—</span>}
                         </td>
                       </tr>
                     );
@@ -678,7 +682,7 @@ export const LiveDrawView: React.FC = () => {
           {showPipStream && (
             <div
               className={`bg-slate-900 text-white rounded-xl border border-slate-700 overflow-hidden shadow-lg ${
-                pipExpanded ? 'fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 w-[340px] sm:w-[420px]' : ''
+                pipExpanded ? 'fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 w-[calc(100vw-2rem)] max-w-[400px]' : ''
               }`}
             >
               <div className="px-3.5 py-2 bg-slate-950 flex items-center justify-between text-xs">

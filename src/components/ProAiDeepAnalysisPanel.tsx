@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Crown,
   FileSpreadsheet,
+  KeyRound,
   Loader2,
   Lock,
   ShieldCheck,
@@ -11,7 +12,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { formatDateISO, formatDateVN, getVietnamNow } from '../constants/lotterySchedule';
-import { GameType } from '../types/lottery';
+import { ticketBookService } from '../services/ticketBookService/ticketBookService';
+import { GameType, PRIMARY_ADMIN_EMAIL } from '../types/lottery';
 import { exportToExcelXls } from '../utils/excelExport';
 
 export type AiFocusMode =
@@ -112,10 +114,22 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [report, setReport] = useState<DeepAnalysisReport | null>(null);
 
+  const quotaStatus = ticketBookService.getAiQuotaStatus();
+  const canAccessAiPanel = isPro || quotaStatus.isPrimaryAdmin || quotaStatus.limit > 0;
+
   const handleRunAiAnalysis = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPro) {
+    if (!canAccessAiPanel) {
       onOpenPro();
+      return;
+    }
+
+    const latestQuota = ticketBookService.getAiQuotaStatus();
+    if (!latestQuota.canRun) {
+      setErrorMsg(
+        latestQuota.reason ||
+          `Đã hết hạn mức AI. Vui lòng liên hệ tài khoản chính (${PRIMARY_ADMIN_EMAIL}) để được cấp thêm.`
+      );
       return;
     }
 
@@ -123,9 +137,13 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
     setErrorMsg('');
 
     try {
+      const authHeader = await ticketBookService.getIdTokenHeader();
       const resp = await fetch('/api/ai/deep-analysis', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeader,
+        },
         body: JSON.stringify({
           domain,
           domainLabel,
@@ -145,6 +163,8 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
         );
       }
 
+      // Ghi nhận tiêu thụ 1 lượt AI (tài khoản chính không giới hạn)
+      await ticketBookService.consumeAiQuota();
       setReport(data.report as DeepAnalysisReport);
     } catch (err) {
       setErrorMsg(
@@ -163,7 +183,11 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
     const headers = ['Hạng mục', 'Chỉ số / Bộ số', 'Nội dung phân tích AI'];
     const rows: (string | number)[][] = [
       ['Nhận định tổng quan', `${domainLabel} (${periodsAnalyzed} kỳ)`, report.executiveSummary],
-      ['Phân tích trọng tâm', FOCUS_OPTIONS.find((f) => f.id === focusMode)?.title || '', report.customAnswer],
+      [
+        'Phân tích trọng tâm',
+        FOCUS_OPTIONS.find((f) => f.id === focusMode)?.title || '',
+        report.customAnswer,
+      ],
       ...report.statisticalHighlights.map((h) => [
         `Phát hiện: ${h.title}`,
         h.metric,
@@ -171,11 +195,11 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
       ]),
       ...report.anomalyAlerts.map((a, idx) => [`Cảnh báo lệch chuẩn #${idx + 1}`, 'Thống kê', a]),
       ...report.referenceCombinations.map((c) => [
-        `Bộ số tham khảo (${c.strategyTag})`,
+        `Bộ số nổi bật (${c.strategyTag})`,
         c.numbers.join(' - '),
         c.rationale,
       ]),
-      ['Kiểm chứng xác suất', 'Tham khảo toán học', report.riskAndProbabilityNote],
+      ['Lưu ý thống kê', 'Xác suất', report.riskAndProbabilityNote],
     ];
 
     exportToExcelXls(
@@ -187,55 +211,32 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
     );
   };
 
-  // Trạng thái Gói Miễn phí -> Giới thiệu rõ cơ chế và nút mở khóa Gói Pro
-  if (!isPro) {
+  if (!canAccessAiPanel) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="p-6 sm:p-8 text-center max-w-2xl mx-auto space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
           <div className="space-y-1.5">
-            <p className="text-xs font-bold text-amber-700 uppercase tracking-wide">
-              Độc quyền Gói Thành viên Pro
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
+              Tính năng Gói Thành viên Pro &amp; Tài khoản được cấp hạn mức
             </p>
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
               AI Phân tích Thống kê Chuyên sâu trên Dữ liệu Thật
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Chạy mô hình AI phân tích trực tiếp bảng tần suất, chu kỳ Lô Gan, độ lệch Đầu–Đuôi và kết quả Backtest 30 kỳ của <strong>{domainLabel}</strong> — hỗ trợ kiểm định dãy số bạn quan tâm và xuất báo cáo Excel (`.xls`).
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              Chạy mô hình AI phân tích trực tiếp bảng tần suất, chu kỳ Lô Gan, độ lệch Đầu–Đuôi và kết quả Backtest 30 kỳ của <strong>{domainLabel}</strong>.
             </p>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left pt-2">
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <p className="font-bold text-slate-900">Soi điểm lệch phân phối</p>
-              <p className="text-slate-500 mt-1">
-                Phát hiện tự động các chu kỳ gan sát cực đại, lệch Chẵn/Lẻ và nhóm Đầu–Đuôi nổi bật.
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <p className="font-bold text-slate-900">Đánh giá bộ số cá nhân</p>
-              <p className="text-slate-500 mt-1">
-                Nhập dãy số bạn định chọn hoặc đặt câu hỏi để AI đối chiếu với lịch sử {periodsAnalyzed} kỳ.
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <p className="font-bold text-slate-900">Xuất báo cáo AI (.xls)</p>
-              <p className="text-slate-500 mt-1">
-                Lưu toàn bộ nhận định toán học, cảnh báo xác suất và bộ số tham khảo về Excel.
-              </p>
-            </div>
-          </div>
-
           <div className="pt-2">
             <button
               type="button"
               onClick={onOpenPro}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand text-white text-xs sm:text-sm font-bold transition-colors"
             >
               <Crown className="w-4 h-4 text-amber-300" />
-              Kích hoạt Gói Pro để mở khóa AI Phân tích
+              Mở khóa Gói Pro / Xem Hạn mức AI
             </button>
           </div>
         </div>
@@ -245,26 +246,53 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Khung điều khiển AI Phân tích Chuyên sâu (Dành cho Thành viên Pro) */}
+      {/* Khung điều khiển AI Phân tích Chuyên sâu */}
       <form
         onSubmit={handleRunAiAnalysis}
-        className="bg-white rounded-xl border border-slate-200 p-5 space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-red-600" />
-              AI Phân tích Dữ liệu Chuyên sâu · {domainLabel} ({stationName})
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-brand shrink-0" />
+              AI Phân tích Chuyên sâu · {domainLabel} ({stationName})
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              Dữ liệu đầu vào: <strong>{periodsAnalyzed} kỳ mở thưởng thực tế</strong> · Phân tích định lượng khách quan, chỉ mang tính tham khảo toán học.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              Dữ liệu đầu vào: <strong className="text-slate-800 dark:text-slate-200">{periodsAnalyzed} kỳ mở thưởng thực tế</strong>
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
-            <Crown className="w-3.5 h-3.5 text-amber-500" />
-            Thành viên Pro
-          </span>
+
+          <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-semibold">
+              <KeyRound className="w-3.5 h-3.5 text-brand" />
+              {quotaStatus.isPrimaryAdmin ? (
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  Admin Chính · Không giới hạn
+                </span>
+              ) : quotaStatus.isUnlimited ? (
+                <span className="text-emerald-700 dark:text-emerald-400">Không giới hạn lượt</span>
+              ) : (
+                <span>
+                  Hạn mức AI: <strong>{quotaStatus.remaining}</strong>/{quotaStatus.limit} lượt
+                </span>
+              )}
+            </span>
+          </div>
         </div>
+
+        {/* Cảnh báo nếu hết hạn mức hoặc bị khóa AI */}
+        {!quotaStatus.canRun && (
+          <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span>{quotaStatus.reason}</span>
+            <button
+              type="button"
+              onClick={onOpenPro}
+              className="font-bold underline text-amber-800 dark:text-amber-300 whitespace-nowrap"
+            >
+              Xem quyền AI
+            </button>
+          </div>
+        )}
 
         {/* 4 Chế độ phân tích trọng tâm */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -275,18 +303,22 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
               onClick={() => setFocusMode(opt.id)}
               className={`text-left p-3 rounded-lg border transition-colors ${
                 focusMode === opt.id
-                  ? 'border-red-600 bg-red-50/60'
-                  : 'border-slate-200 hover:bg-slate-50'
+                  ? 'border-brand bg-brand-soft'
+                  : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
               }`}
             >
               <p
                 className={`text-xs font-bold ${
-                  focusMode === opt.id ? 'text-red-700' : 'text-slate-900'
+                  focusMode === opt.id
+                    ? 'text-brand'
+                    : 'text-slate-900 dark:text-slate-100'
                 }`}
               >
                 {opt.title}
               </p>
-              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                {opt.desc}
+              </p>
             </button>
           ))}
         </div>
@@ -294,7 +326,7 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
         {/* Bộ số muốn kiểm định & Câu hỏi chuyên sâu tùy chọn */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Bộ số bạn muốn AI đối chiếu với lịch sử (tùy chọn)
             </label>
             <input
@@ -307,11 +339,11 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
                   ? 'VD: 68, 79, 24'
                   : 'VD: 04 12 19 27 34 42'
               }
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500/20"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Câu hỏi chuyên sâu cho AI (tùy chọn)
             </label>
             <input
@@ -320,24 +352,24 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
               value={customQuestion}
               onChange={(e) => setCustomQuestion(e.target.value)}
               placeholder="VD: Nhóm đầu số nào đang lệch chuẩn mạnh nhất trong 30 kỳ qua?"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-red-500/20"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-red-500/20"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-[11px] text-slate-500">
-            AI đọc trực tiếp bảng tần suất, chu kỳ gan, cặp số đồng xuất hiện và Backtest hiện có trên màn hình.
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            AI tổng hợp trực tiếp bảng tần suất, chu kỳ gan, cặp số đồng xuất hiện và Backtest hiện có.
           </p>
           <button
             type="submit"
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+            disabled={loading || !quotaStatus.canRun}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand disabled:opacity-50 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0"
           >
             {loading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                AI đang phân tích dữ liệu thật...
+                AI đang phân tích dữ liệu...
               </>
             ) : (
               <>
@@ -349,7 +381,7 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 font-medium flex items-start gap-2">
+          <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300 font-medium flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
@@ -358,14 +390,14 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
 
       {/* Trạng thái đang tải báo cáo AI */}
       {loading && !report && (
-        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 animate-pulse">
-          <div className="h-4 bg-slate-200 rounded w-1/3" />
-          <div className="h-3 bg-slate-100 rounded w-full" />
-          <div className="h-3 bg-slate-100 rounded w-5/6" />
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-3 animate-pulse">
+          <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/3" />
+          <div className="h-3 bg-slate-100 dark:bg-slate-800/70 rounded w-full" />
+          <div className="h-3 bg-slate-100 dark:bg-slate-800/70 rounded w-5/6" />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
-            <div className="h-24 bg-slate-100 rounded-lg" />
-            <div className="h-24 bg-slate-100 rounded-lg" />
-            <div className="h-24 bg-slate-100 rounded-lg" />
+            <div className="h-24 bg-slate-100 dark:bg-slate-800/70 rounded-lg" />
+            <div className="h-24 bg-slate-100 dark:bg-slate-800/70 rounded-lg" />
+            <div className="h-24 bg-slate-100 dark:bg-slate-800/70 rounded-lg" />
           </div>
         </div>
       )}
@@ -373,32 +405,33 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
       {/* KẾT QUẢ BÁO CÁO PHÂN TÍCH CHUYÊN SÂU AI */}
       {report && (
         <div className="space-y-5">
-          {/* 1. Tóm tắt điều hành + Xuất Excel báo cáo AI */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                   Báo cáo Phân tích Định lượng AI · {domainLabel}
                 </h3>
-                <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                   Lập lúc {new Date(report.generatedAt).toLocaleString('vi-VN')} · Dữ liệu {periodsAnalyzed} kỳ
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleExportAiReportExcel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 text-xs font-semibold transition-opacity whitespace-nowrap shrink-0"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
                 Xuất Báo cáo AI (.xls)
               </button>
             </div>
 
-            <p className="text-sm text-slate-800 leading-relaxed">{report.executiveSummary}</p>
+            <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+              {report.executiveSummary}
+            </p>
 
             {report.customAnswer && (
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1">
-                <p className="font-bold text-slate-900">
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                <p className="font-bold text-slate-900 dark:text-white">
                   Phân tích theo yêu cầu &amp; trọng tâm đã chọn:
                 </p>
                 <p className="leading-relaxed">{report.customAnswer}</p>
@@ -406,49 +439,52 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
             )}
           </div>
 
-          {/* 2. Phát hiện định lượng nổi bật & Điểm lệch chuẩn */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-red-600" />
-                <h3 className="text-sm font-bold text-slate-900">
+            <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-brand" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Phát hiện định lượng nổi bật
                 </h3>
               </div>
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {report.statisticalHighlights.map((item, idx) => (
                   <div key={idx} className="p-4 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">{item.title}</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {item.title}
+                      </span>
                       <span
                         className={`text-xs font-mono font-bold tabular-nums ${
                           item.significance === 'HIGH'
-                            ? 'text-red-700'
+                            ? 'text-red-700 dark:text-red-400'
                             : item.significance === 'MEDIUM'
-                            ? 'text-amber-700'
-                            : 'text-slate-600'
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         {item.metric}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{item.observation}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {item.observation}
+                    </p>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Cảnh báo lệch phân phối &amp; Chu kỳ
+            <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Điểm lệch phân phối &amp; Chu kỳ
                 </h3>
               </div>
-              <ul className="divide-y divide-slate-100 text-xs text-slate-700">
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-xs text-slate-700 dark:text-slate-300">
                 {report.anomalyAlerts.map((alert, i) => (
                   <li key={i} className="p-3.5 leading-relaxed flex items-start gap-2.5">
-                    <span className="font-mono font-bold text-amber-700 shrink-0 tabular-nums">
+                    <span className="font-mono font-bold text-amber-700 dark:text-amber-400 shrink-0 tabular-nums">
                       0{i + 1}.
                     </span>
                     <span>{alert}</span>
@@ -458,31 +494,32 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
             </div>
           </div>
 
-          {/* 3. Bộ số tham khảo toán học từ AI */}
           {report.referenceCombinations.length > 0 && (
             <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                Bộ số tham khảo toán học trích xuất từ báo cáo AI
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Bộ số nổi bật trích xuất từ báo cáo AI
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {report.referenceCombinations.map((combo, idx) => (
                   <div
                     key={idx}
-                    className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+                    className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-2.5">
-                      <p className="text-xs font-bold text-red-700">{combo.strategyTag}</p>
+                      <p className="text-xs font-bold text-brand">{combo.strategyTag}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {combo.numbers.map((n, ni) => (
                           <span
                             key={ni}
-                            className="w-9 h-9 rounded-full bg-red-600 text-white font-mono font-extrabold text-xs flex items-center justify-center tabular-nums"
+                            className="w-9 h-9 rounded-full bg-brand text-white font-mono font-extrabold text-xs flex items-center justify-center tabular-nums"
                           >
                             {n}
                           </span>
                         ))}
                       </div>
-                      <p className="text-xs text-slate-600 leading-relaxed">{combo.rationale}</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {combo.rationale}
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -493,9 +530,9 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
                           numbers: combo.numbers,
                         })
                       }
-                      className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-opacity"
                     >
-                      <Ticket className="w-3.5 h-3.5 text-amber-300" />
+                      <Ticket className="w-3.5 h-3.5 text-amber-300 dark:text-amber-600" />
                       Lưu vào Sổ vé
                     </button>
                   </div>
@@ -504,14 +541,12 @@ export const ProAiDeepAnalysisPanel: React.FC<ProAiDeepAnalysisPanelProps> = ({
             </div>
           )}
 
-          {/* 4. Kiểm chứng xác suất & chống Ngụy biện Con bạc */}
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-start gap-2.5 text-xs text-emerald-950">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-bold">Kiểm chứng xác suất &amp; Cảnh báo Ngụy biện Con bạc:</p>
+          {report.riskAndProbabilityNote && (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex items-start gap-2.5 text-xs text-emerald-950 dark:text-emerald-200">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <p className="leading-relaxed">{report.riskAndProbabilityNote}</p>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

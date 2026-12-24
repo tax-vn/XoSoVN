@@ -1,20 +1,111 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --brand-accent: #dc2626;
+  --brand-accent-hover: #b91c1c;
+  --brand-accent-soft: #fef2f2;
+  --brand-accent-text: #b91c1c;
+}
+
+.dark {
+  --brand-accent-soft: rgba(220, 38, 38, 0.16);
+  --brand-accent-text: #f87171;
+}
+
+html[data-accent="amber"] {
+  --brand-accent: #d97706;
+  --brand-accent-hover: #b45309;
+  --brand-accent-soft: #fffbeb;
+  --brand-accent-text: #b45309;
+}
+html.dark[data-accent="amber"] {
+  --brand-accent-soft: rgba(217, 119, 6, 0.16);
+  --brand-accent-text: #fbbf24;
+}
+
+html[data-accent="emerald"] {
+  --brand-accent: #059669;
+  --brand-accent-hover: #047857;
+  --brand-accent-soft: #ecfdf5;
+  --brand-accent-text: #047857;
+}
+html.dark[data-accent="emerald"] {
+  --brand-accent-soft: rgba(5, 150, 105, 0.16);
+  --brand-accent-text: #34d399;
+}
+
+html[data-accent="sapphire"] {
+  --brand-accent: #2563eb;
+  --brand-accent-hover: #1d4ed8;
+  --brand-accent-soft: #eff6ff;
+  --brand-accent-text: #1d4ed8;
+}
+html.dark[data-accent="sapphire"] {
+  --brand-accent-soft: rgba(37, 99, 235, 0.18);
+  --brand-accent-text: #60a5fa;
+}
+
 @layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  html.dark body {
+    background-color: #020617;
+    color: #f1f5f9;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Brand accent utility bindings */
+.bg-brand {
+  background-color: var(--brand-accent);
+}
+.bg-brand:hover {
+  background-color: var(--brand-accent-hover);
+}
+.bg-brand-soft {
+  background-color: var(--brand-accent-soft);
+}
+.text-brand {
+  color: var(--brand-accent-text);
+}
+.border-brand {
+  border-color: var(--brand-accent);
+}
+
+/* Compact density adjustment */
+html[data-density="compact"] main {
+  font-size: 0.94rem;
+}
+
+/* Hide horizontal scrollbar cleanly on mobile tab rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @keyframes digitRoll {

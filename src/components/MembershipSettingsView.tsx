@@ -4,6 +4,7 @@ import {
   Check,
   Cloud,
   Crown,
+  KeyRound,
   LogOut,
   Save,
   ShieldCheck,
@@ -13,16 +14,22 @@ import { formatBillionVND } from '../constants/lotterySchedule';
 import { lotteryFeedService } from '../services/lotteryFeed/lotteryFeedService';
 import { ticketBookService } from '../services/ticketBookService/ticketBookService';
 import { MemberProfile, ProBillingCycle } from '../types/lottery';
+import { AiAdminPanel } from './AiAdminPanel';
 
 interface MembershipSettingsViewProps {
   profile: MemberProfile;
   isCloudMode: boolean;
+  isPrimaryAdmin: boolean;
+  initialSubTab?: 'ACCOUNT' | 'AI_ADMIN';
 }
 
 export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
   profile,
   isCloudMode,
+  isPrimaryAdmin,
+  initialSubTab = 'ACCOUNT',
 }) => {
+  const [subTab, setSubTab] = useState<'ACCOUNT' | 'AI_ADMIN'>(initialSubTab);
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>(
     profile.pro_billing_cycle === 'MONTHLY' ? 'MONTHLY' : 'YEARLY'
   );
@@ -42,6 +49,10 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
   const [planMessage, setPlanMessage] = useState('');
 
   useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
     setFullName(profile.full_name);
     setDrawReminder(profile.alert_settings.draw_reminder);
     setTicketAlert(profile.alert_settings.ticket_result_alert);
@@ -50,7 +61,8 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
   }, [profile]);
 
   const jackpots = lotteryFeedService.getLatestJackpots();
-  const isPro = profile.plan === 'PRO';
+  const isPro = profile.plan === 'PRO' || isPrimaryAdmin;
+  const aiQuota = ticketBookService.getAiQuotaStatus();
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -78,14 +90,14 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
     await ticketBookService.setMembershipPlan(targetPlan, cycle);
     setPlanMessage(
       targetPlan === 'PRO'
-        ? 'Đã kích hoạt Gói Thành viên Pro! Bạn đã mở khóa AI Phân tích Chuyên sâu (trong mục Thống kê & Phân tích), Xuất Excel (.xls), Backtest 30 kỳ, Cảnh báo Jackpot tùy chỉnh và ẩn toàn bộ quảng cáo.'
-        : 'Đã chuyển về Gói Miễn phí (hiển thị banner AdSense để duy trì dịch vụ).'
+        ? 'Đã kích hoạt Gói Thành viên Pro! Bạn đã mở khóa AI Phân tích Chuyên sâu, Xuất Excel (.xls), Backtest 30 kỳ và ẩn quảng cáo.'
+        : 'Đã chuyển về Gói Miễn phí.'
     );
   };
 
   const comparisonRows: { feature: string; free: string; pro: string }[] = [
     {
-      feature: 'Tra cứu kết quả XSKT 3 miền & Vietlott thật',
+      feature: 'Tra cứu kết quả XSKT 3 miền & Vietlott trực tuyến',
       free: 'Đầy đủ hàng ngày',
       pro: 'Đầy đủ + Ưu tiên đồng bộ',
     },
@@ -95,13 +107,13 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
       pro: 'Đầy đủ 3 miền & Vietlott',
     },
     {
-      feature: 'Sổ lưu vé giấy & tự động dò thưởng',
+      feature: 'Sổ lưu vé & tự động dò thưởng',
       free: 'Tối đa 10 tờ vé',
       pro: 'Không giới hạn số tờ vé',
     },
     {
       feature: 'AI Phân tích Thống kê Chuyên sâu',
-      free: 'Chưa mở khóa',
+      free: 'Theo hạn mức cấp phát',
       pro: 'Báo cáo định lượng AI + Kiểm định bộ số + Xuất Excel',
     },
     {
@@ -120,41 +132,62 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
       pro: 'Tùy chỉnh mốc theo tỷ đồng',
     },
     {
-      feature: 'Quảng cáo Google AdSense / AdMob',
-      free: 'Hiển thị banner tài trợ',
+      feature: 'Trải nghiệm không quảng cáo',
+      free: 'Có banner tài trợ',
       pro: 'Ẩn 100% quảng cáo',
     },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* 1. Cam kết mô hình hoạt động hợp pháp */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-            <ShieldCheck className="w-5 h-5 shrink-0" />
-            <span>Mô hình tiện ích dữ liệu hợp pháp 100%</span>
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-            <strong>XoSoVN Live &amp; Smart</strong> là ứng dụng cung cấp thông tin kết quả xổ số chính thống, công cụ thống kê dữ liệu tham khảo và sổ lưu vé cá nhân. Nguồn doanh thu đến hoàn toàn từ quảng cáo Google AdSense/AdMob và gói phần mềm thành viên Pro — <strong>tuyệt đối không bán vé số online, không thu hộ tiền mua vé và không chi trả thưởng</strong>.
-          </p>
+    <div className="space-y-5">
+      {/* Thanh chuyển nhanh: Tài khoản & Gói Pro vs Quản trị quyền AI */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setSubTab('ACCOUNT')}
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+              subTab === 'ACCOUNT'
+                ? 'bg-white dark:bg-slate-700 text-brand shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Crown className="w-3.5 h-3.5" />
+            Tài khoản &amp; Gói Pro
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('AI_ADMIN')}
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+              subTab === 'AI_ADMIN'
+                ? 'bg-white dark:bg-slate-700 text-brand shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            {isPrimaryAdmin ? 'Quản trị AI (Admin)' : 'Quyền & Hạn mức AI'}
+          </button>
         </div>
 
-        {/* Trạng thái đồng bộ Cloud */}
-        <div className="shrink-0 flex flex-col items-stretch sm:items-end gap-2">
+        {/* Trạng thái tài khoản Google Cloud */}
+        <div className="flex items-center justify-between sm:justify-end gap-2">
           {isCloudMode ? (
-            <div className="flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-              <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
-              <div className="text-xs min-w-0">
-                <p className="font-bold text-emerald-900">Đã đồng bộ Firebase Cloud</p>
-                <p className="text-[11px] text-emerald-700 font-mono truncate max-w-[190px]">
-                  {profile.email}
-                </p>
+            <div className="flex items-center gap-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg px-3 py-1.5 w-full sm:w-auto justify-between">
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div className="text-xs min-w-0">
+                  <p className="font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                    {isPrimaryAdmin ? 'Tài khoản Chính (Admin)' : 'Đã đồng bộ Cloud'}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono truncate max-w-[180px]">
+                    {profile.email}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => void ticketBookService.signOutGoogle()}
-                className="p-1.5 rounded-md border border-emerald-200 bg-white text-slate-600 hover:text-red-600 hover:border-red-200"
+                className="p-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-red-600"
                 title="Đăng xuất Google"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -165,334 +198,412 @@ export const MembershipSettingsView: React.FC<MembershipSettingsViewProps> = ({
               type="button"
               disabled={authBusy}
               onClick={() => void handleGoogleSignIn()}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 disabled:opacity-60 text-xs font-bold transition-opacity whitespace-nowrap"
             >
-              <Cloud className="w-4 h-4 text-amber-300" />
-              {authBusy ? 'Đang kết nối...' : 'Đăng nhập Google để đồng bộ Sổ vé'}
+              <Cloud className="w-4 h-4 text-amber-300 dark:text-amber-600" />
+              {authBusy ? 'Đang kết nối...' : 'Đăng nhập Google'}
             </button>
           )}
-          {authError && <p className="text-[11px] text-red-600">{authError}</p>}
         </div>
       </div>
 
-      {/* 2. So sánh Gói Miễn phí vs Gói Thành viên Pro */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Crown className="w-5 h-5 text-amber-600" />
-              Gói Thành viên Phần mềm Pro (Công cụ Thống kê &amp; Lưu vé)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Chọn chu kỳ phù hợp để mở khóa Xuất Excel, Backtest 30 kỳ, Cảnh báo Jackpot tùy chỉnh và trải nghiệm không quảng cáo.
-            </p>
-          </div>
+      {authError && (
+        <p className="text-xs text-red-600 dark:text-red-400 font-medium">{authError}</p>
+      )}
 
-          <div className="flex items-center p-1 bg-slate-200/70 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setBillingCycle('MONTHLY')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                billingCycle === 'MONTHLY'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Theo tháng
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle('YEARLY')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                billingCycle === 'YEARLY'
-                  ? 'bg-white text-red-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Theo năm (-35%)
-            </button>
-          </div>
-        </div>
+      {/* TAB QUẢN TRỊ PHÂN QUYỀN & HẠN MỨC AI */}
+      {subTab === 'AI_ADMIN' && (
+        <AiAdminPanel
+          profile={profile}
+          isCloudMode={isCloudMode}
+          isPrimaryAdmin={isPrimaryAdmin}
+        />
+      )}
 
-        {planMessage && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>{planMessage}</span>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Card Miễn phí */}
-          <div
-            className={`bg-white rounded-xl border p-5 flex flex-col justify-between gap-5 ${
-              !isPro ? 'border-slate-900' : 'border-slate-200'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500">Cho người tra cứu hàng ngày</p>
-                  <h3 className="text-lg font-extrabold text-slate-900">Gói Miễn phí</h3>
-                </div>
-                {!isPro && (
-                  <span className="text-xs font-bold text-emerald-700">Đang sử dụng</span>
-                )}
+      {/* TAB TÀI KHOẢN, GÓI PRO & CẢNH BÁO */}
+      {subTab === 'ACCOUNT' && (
+        <div className="space-y-5">
+          {/* Tóm tắt quyền AI & Tài khoản hiện tại */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                <ShieldCheck className="w-5 h-5 text-brand shrink-0" />
+                <span>Hồ sơ thành viên &amp; Hạn mức AI</span>
               </div>
-              <p className="text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
-                0đ <span className="text-xs font-normal text-slate-500 font-sans">/ mãi mãi</span>
+              <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+                {profile.full_name} · Gói hiện tại:{' '}
+                <strong className="text-slate-900 dark:text-white">
+                  {isPro ? 'Thành viên Pro' : 'Miễn phí'}
+                </strong>{' '}
+                · Hạn mức AI:{' '}
+                <strong className="font-mono text-brand">
+                  {aiQuota.isPrimaryAdmin || aiQuota.isUnlimited
+                    ? 'Không giới hạn'
+                    : `${aiQuota.remaining}/${aiQuota.limit} lượt còn lại`}
+                </strong>
               </p>
-              <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-slate-500 shrink-0" />
-                  Đầy đủ kết quả XSKT 3 miền &amp; Vietlott cập nhật thật
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-slate-500 shrink-0" />
-                  Lưu tối đa 10 tờ vé trong sổ &amp; tự động dò thưởng
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-slate-500 shrink-0" />
-                  Thống kê tần suất, đầu–đuôi &amp; lô gan cơ bản (có banner AdSense)
-                </li>
-              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubTab('AI_ADMIN')}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-brand" />
+              {isPrimaryAdmin ? 'Mở bảng cấp hạn mức AI' : 'Xem chi tiết quyền AI'}
+            </button>
+          </div>
+
+          {/* So sánh Gói Miễn phí vs Gói Thành viên Pro */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                  Gói Thành viên Pro
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Mở khóa AI Phân tích Chuyên sâu, Xuất Excel (.xls), Backtest 30 kỳ và Cảnh báo Jackpot tùy chỉnh.
+                </p>
+              </div>
+
+              <div className="flex items-center p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('MONTHLY')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    billingCycle === 'MONTHLY'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Theo tháng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('YEARLY')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    billingCycle === 'YEARLY'
+                      ? 'bg-white dark:bg-slate-700 text-brand shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Theo năm (-35%)
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              disabled={!isPro}
-              onClick={() => void handleSwitchPlan('FREE')}
-              className="w-full py-2.5 px-4 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            >
-              {!isPro ? 'Bạn đang ở Gói Miễn phí' : 'Chuyển về Gói Miễn phí'}
-            </button>
-          </div>
+            {planMessage && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>{planMessage}</span>
+              </div>
+            )}
 
-          {/* Card Gói Pro */}
-          <div
-            className={`bg-white rounded-xl border-2 p-5 flex flex-col justify-between gap-5 ${
-              isPro ? 'border-amber-500 bg-amber-50/20' : 'border-red-600'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-red-700">
-                    Cho người phân tích dữ liệu chuyên sâu
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Card Miễn phí */}
+              <div
+                className={`bg-white dark:bg-slate-900 rounded-xl border p-5 flex flex-col justify-between gap-5 ${
+                  !isPro
+                    ? 'border-slate-900 dark:border-slate-300'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        Cho người tra cứu hàng ngày
+                      </p>
+                      <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                        Gói Miễn phí
+                      </h3>
+                    </div>
+                    {!isPro && (
+                      <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                        Đang sử dụng
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-2xl font-extrabold font-mono text-slate-900 dark:text-white tabular-nums">
+                    0đ{' '}
+                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400 font-sans">
+                      / mãi mãi
+                    </span>
                   </p>
-                  <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <Crown className="w-4 h-4 text-amber-500" />
-                    Gói Thành viên Pro
-                  </h3>
+                  <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-slate-500 shrink-0" />
+                      Đầy đủ kết quả XSKT 3 miền &amp; Vietlott cập nhật trực tuyến
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-slate-500 shrink-0" />
+                      Lưu tối đa 10 tờ vé trong sổ &amp; tự động dò thưởng
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-slate-500 shrink-0" />
+                      Thống kê tần suất, đầu–đuôi &amp; lô gan cơ bản
+                    </li>
+                  </ul>
                 </div>
-                {isPro && (
-                  <span className="text-xs font-bold text-amber-700">Đang kích hoạt</span>
-                )}
+
+                <button
+                  type="button"
+                  disabled={!isPro || isPrimaryAdmin}
+                  onClick={() => void handleSwitchPlan('FREE')}
+                  className="w-full py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
+                >
+                  {isPrimaryAdmin
+                    ? 'Tài khoản chính luôn ở quyền Pro'
+                    : !isPro
+                    ? 'Bạn đang ở Gói Miễn phí'
+                    : 'Chuyển về Gói Miễn phí'}
+                </button>
               </div>
-              <p className="text-2xl font-extrabold font-mono text-red-700 tabular-nums">
-                {billingCycle === 'YEARLY' ? '149.000đ' : '19.000đ'}{' '}
-                <span className="text-xs font-normal text-slate-500 font-sans">
-                  / {billingCycle === 'YEARLY' ? 'năm (~12.400đ/tháng)' : 'tháng'}
-                </span>
-              </p>
-              <ul className="space-y-2 text-xs text-slate-700 pt-2 border-t border-slate-100">
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <strong>AI Phân tích Chuyên sâu</strong> trực tiếp trên dữ liệu thật &amp; kiểm định bộ số cá nhân
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <strong>Ẩn 100% quảng cáo</strong> trên toàn bộ trang kết quả &amp; sổ vé
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <strong>Xuất báo cáo Excel (.xls)</strong> cho Báo cáo AI, Thống kê, Kho lịch sử &amp; Sổ vé
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <strong>Phân tích 4 mô hình &amp; Backtest 30 kỳ</strong> + Lưu vé không giới hạn
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <strong>Cảnh báo Jackpot tùy chỉnh</strong> ngưỡng riêng cho Power 6/55 &amp; Mega 6/45
-                </li>
-              </ul>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => void handleSwitchPlan('PRO')}
-              className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors"
-            >
-              {isPro
-                ? `Cập nhật chu kỳ Pro (${billingCycle === 'YEARLY' ? 'Năm' : 'Tháng'})`
-                : 'Kích hoạt dùng thử Gói Pro ngay'}
-            </button>
-          </div>
-        </div>
+              {/* Card Gói Pro */}
+              <div
+                className={`bg-white dark:bg-slate-900 rounded-xl border-2 p-5 flex flex-col justify-between gap-5 ${
+                  isPro
+                    ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/15'
+                    : 'border-brand'
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-brand">
+                        Cho người phân tích dữ liệu chuyên sâu
+                      </p>
+                      <h3 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <Crown className="w-4 h-4 text-amber-500" />
+                        Gói Thành viên Pro
+                      </h3>
+                    </div>
+                    {isPro && (
+                      <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                        Đang kích hoạt
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-2xl font-extrabold font-mono text-brand tabular-nums">
+                    {billingCycle === 'YEARLY' ? '149.000đ' : '19.000đ'}{' '}
+                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400 font-sans">
+                      / {billingCycle === 'YEARLY' ? 'năm (~12.400đ/tháng)' : 'tháng'}
+                    </span>
+                  </p>
+                  <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <strong>AI Phân tích Chuyên sâu</strong> trực tiếp trên dữ liệu thật &amp; kiểm định bộ số
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <strong>Ẩn 100% quảng cáo</strong> trên toàn bộ ứng dụng
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <strong>Xuất báo cáo Excel (.xls)</strong> cho AI, Thống kê, Kho lịch sử &amp; Sổ vé
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <strong>Phân tích 4 mô hình &amp; Backtest 30 kỳ</strong> + Lưu vé không giới hạn
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <strong>Cảnh báo Jackpot tùy chỉnh</strong> ngưỡng riêng cho Power 6/55 &amp; Mega 6/45
+                    </li>
+                  </ul>
+                </div>
 
-        {/* Bảng so sánh chi tiết cụ thể giới hạn */}
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                  <th className="py-2.5 px-4">Tính năng &amp; Giới hạn cụ thể</th>
-                  <th className="py-2.5 px-4">Gói Miễn phí</th>
-                  <th className="py-2.5 px-4 text-red-700">Gói Thành viên Pro</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {comparisonRows.map((row) => (
-                  <tr key={row.feature} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-4 font-semibold text-slate-800">{row.feature}</td>
-                    <td className="py-2.5 px-4 text-slate-600">{row.free}</td>
-                    <td className="py-2.5 px-4 font-semibold text-slate-900">{row.pro}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Cài đặt Cảnh báo Jackpot & Nhắc giờ quay thưởng */}
-      <form
-        onSubmit={handleSaveAlerts}
-        className="bg-white rounded-xl border border-slate-200 p-5 space-y-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BellRing className="w-5 h-5 text-red-600" />
-              Cài đặt Cảnh báo Jackpot &amp; Tự động báo trúng
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Hệ thống đối chiếu giá trị Jackpot thực tế mới nhất và gửi thông báo ngay khi vượt mốc bạn chọn.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
-            <span className="text-slate-600">
-              Power J1 hiện tại:{' '}
-              <strong className="text-amber-700">{formatBillionVND(jackpots.power655J1)}</strong>
-            </span>
-            <span className="text-slate-600">
-              Mega hiện tại:{' '}
-              <strong className="text-red-700">{formatBillionVND(jackpots.mega645)}</strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tên hiển thị của bạn
-              </label>
-              <input
-                type="text"
-                maxLength={120}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold"
-              />
-            </div>
-
-            <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ticketAlert}
-                onChange={(e) => setTicketAlert(e.target.checked)}
-                className="mt-0.5 rounded accent-red-600"
-              />
-              <span>
-                <strong className="text-slate-900 block">Tự động báo trúng vé trong Sổ lưu vé</strong>
-                <span className="text-slate-500">
-                  Gửi thông báo kèm số tiền thực nhận sau thuế TNCN ngay khi tờ vé bạn lưu khớp kết quả.
-                </span>
-              </span>
-            </label>
-
-            <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={drawReminder}
-                onChange={(e) => setDrawReminder(e.target.checked)}
-                className="mt-0.5 rounded accent-red-600"
-              />
-              <span>
-                <strong className="text-slate-900 block">Nhắc giờ quay thưởng hàng ngày</strong>
-                <span className="text-slate-500">
-                  Thông báo trước khung giờ mở thưởng Miền Nam (16:15), Miền Trung (17:15), Vietlott (18:00) và Miền Bắc (18:15).
-                </span>
-              </span>
-            </label>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1">
-                <label className="font-semibold text-slate-700">
-                  Ngưỡng cảnh báo Power 6/55 Jackpot 1
-                </label>
-                <span className="font-mono font-bold text-amber-700 tabular-nums">
-                  Từ {powerThreshold} tỷ đồng
-                </span>
-              </div>
-              <input
-                type="range"
-                min={30}
-                max={300}
-                step={5}
-                value={powerThreshold}
-                onChange={(e) => setPowerThreshold(Number(e.target.value))}
-                className="w-full accent-red-600"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                <span>30 tỷ</span>
-                <span>150 tỷ</span>
-                <span>300 tỷ</span>
+                <button
+                  type="button"
+                  onClick={() => void handleSwitchPlan('PRO')}
+                  className="w-full py-2.5 px-4 rounded-lg bg-brand text-white text-xs font-bold transition-colors"
+                >
+                  {isPro
+                    ? `Cập nhật chu kỳ Pro (${billingCycle === 'YEARLY' ? 'Năm' : 'Tháng'})`
+                    : 'Kích hoạt Gói Pro ngay'}
+                </button>
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1">
-                <label className="font-semibold text-slate-700">
-                  Ngưỡng cảnh báo Mega 6/45 Jackpot
-                </label>
-                <span className="font-mono font-bold text-red-700 tabular-nums">
-                  Từ {megaThreshold} tỷ đồng
-                </span>
-              </div>
-              <input
-                type="range"
-                min={12}
-                max={150}
-                step={2}
-                value={megaThreshold}
-                onChange={(e) => setMegaThreshold(Number(e.target.value))}
-                className="w-full accent-red-600"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                <span>12 tỷ</span>
-                <span>80 tỷ</span>
-                <span>150 tỷ</span>
+            {/* Bảng so sánh chi tiết */}
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left min-w-[520px]">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                      <th className="py-2.5 px-4">Tính năng &amp; Giới hạn</th>
+                      <th className="py-2.5 px-4">Gói Miễn phí</th>
+                      <th className="py-2.5 px-4 text-brand">Gói Thành viên Pro</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {comparisonRows.map((row) => (
+                      <tr key={row.feature} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                          {row.feature}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{row.free}</td>
+                        <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-white">
+                          {row.pro}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="text-xs text-emerald-700 font-medium">{saveMessage}</div>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors whitespace-nowrap"
+          {/* Cài đặt Cảnh báo Jackpot & Nhắc giờ quay thưởng */}
+          <form
+            onSubmit={handleSaveAlerts}
+            className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-5"
           >
-            <Save className="w-3.5 h-3.5" />
-            Lưu cài đặt cảnh báo
-          </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BellRing className="w-5 h-5 text-brand" />
+                  Cài đặt Cảnh báo Jackpot &amp; Báo trúng tự động
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tự động gửi thông báo khi giá trị Jackpot vượt mốc bạn thiết lập.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+                <span className="text-slate-600 dark:text-slate-400">
+                  Power J1:{' '}
+                  <strong className="text-amber-700 dark:text-amber-400">
+                    {formatBillionVND(jackpots.power655J1)}
+                  </strong>
+                </span>
+                <span className="text-slate-600 dark:text-slate-400">
+                  Mega:{' '}
+                  <strong className="text-brand">{formatBillionVND(jackpots.mega645)}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Tên hiển thị của bạn
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ticketAlert}
+                    onChange={(e) => setTicketAlert(e.target.checked)}
+                    className="mt-0.5 rounded accent-red-600"
+                  />
+                  <span>
+                    <strong className="text-slate-900 dark:text-slate-100 block">
+                      Tự động báo trúng vé trong Sổ lưu vé
+                    </strong>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Gửi thông báo kèm số tiền thực nhận sau thuế TNCN ngay khi tờ vé khớp kết quả.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={drawReminder}
+                    onChange={(e) => setDrawReminder(e.target.checked)}
+                    className="mt-0.5 rounded accent-red-600"
+                  />
+                  <span>
+                    <strong className="text-slate-900 dark:text-slate-100 block">
+                      Nhắc giờ quay thưởng hàng ngày
+                    </strong>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Thông báo trước giờ quay Miền Nam (16:15), Miền Trung (17:15), Vietlott (18:00) và Miền Bắc (18:15).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <label className="font-semibold text-slate-700 dark:text-slate-300">
+                      Ngưỡng cảnh báo Power 6/55 Jackpot 1
+                    </label>
+                    <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      Từ {powerThreshold} tỷ đồng
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={30}
+                    max={300}
+                    step={5}
+                    value={powerThreshold}
+                    onChange={(e) => setPowerThreshold(Number(e.target.value))}
+                    className="w-full accent-red-600"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                    <span>30 tỷ</span>
+                    <span>150 tỷ</span>
+                    <span>300 tỷ</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <label className="font-semibold text-slate-700 dark:text-slate-300">
+                      Ngưỡng cảnh báo Mega 6/45 Jackpot
+                    </label>
+                    <span className="font-mono font-bold text-brand tabular-nums">
+                      Từ {megaThreshold} tỷ đồng
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={12}
+                    max={150}
+                    step={2}
+                    value={megaThreshold}
+                    onChange={(e) => setMegaThreshold(Number(e.target.value))}
+                    className="w-full accent-red-600"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                    <span>12 tỷ</span>
+                    <span>80 tỷ</span>
+                    <span>150 tỷ</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                {saveMessage}
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 text-xs font-bold transition-opacity whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Lưu cài đặt cảnh báo
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      )}
     </div>
   );
 };

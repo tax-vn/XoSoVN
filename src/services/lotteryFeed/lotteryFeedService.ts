@@ -148,6 +148,8 @@ export interface LotteryFeedSyncStatus {
   historyLoaded?: boolean;
   historyFromDate?: string | null;
   historyToDate?: string | null;
+  deepHistoryLoaded?: boolean;
+  deepHistoryLoading?: boolean;
 }
 
 export interface ServerAutoSyncRunLog {
@@ -384,6 +386,55 @@ class LotteryFeedRepository {
   }
 
   private historyLoadingPromise: Promise<void> | null = null;
+  private deepHistoryLoadingPromise: Promise<void> | null = null;
+
+  private async fetchArchiveFile(fileName: string): Promise<CompactHistoryArchive | null> {
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+    const candidates = [`${base}data/${fileName}`, `./data/${fileName}`];
+    for (const url of candidates) {
+      try {
+        const resp = await fetch(url, { cache: 'default' });
+        if (!resp.ok) continue;
+        const json = (await resp.json()) as CompactHistoryArchive;
+        if (json && (Array.isArray(json.xskt) || Array.isArray(json.vietlott))) {
+          return json;
+        }
+      } catch {
+        // try next candidate path
+      }
+    }
+    return null;
+  }
+
+  private appendArchiveDraws(archives: CompactHistoryArchive[]): number {
+    const existingKeys = new Set<string>(
+      this.results.map((r) =>
+        r.region === 'VIETLOTT'
+          ? `${r.station_code}_${r.game_type}_${r.draw_date}_${r.draw_period}`
+          : `${r.region}_${r.station_code}_${r.draw_date}`
+      )
+    );
+
+    const additions: DrawResult[] = [];
+    for (const archive of archives) {
+      const decoded = decodeCompactHistoryArchive(archive);
+      for (const d of decoded) {
+        const key =
+          d.region === 'VIETLOTT'
+            ? `${d.station_code}_${d.game_type}_${d.draw_date}_${d.draw_period}`
+            : `${d.region}_${d.station_code}_${d.draw_date}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          additions.push(d);
+        }
+      }
+    }
+
+    if (additions.length > 0) {
+      this.results = [...this.results, ...additions];
+    }
+    return additions.length;
+  }
 
   async loadHistoricalArchive(): Promise<void> {
     if (this.syncStatus.historyLoaded) return;
@@ -391,60 +442,19 @@ class LotteryFeedRepository {
 
     this.historyLoadingPromise = (async () => {
       try {
-        const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
-        const candidates = [`${base}data/history-2025-now.json`, './data/history-2025-now.json'];
-        let archive: CompactHistoryArchive | null = null;
-
-        for (const url of candidates) {
-          try {
-            const resp = await fetch(url, { cache: 'default' });
-            if (!resp.ok) continue;
-            const json = (await resp.json()) as CompactHistoryArchive;
-            if (json && (Array.isArray(json.xskt) || Array.isArray(json.vietlott))) {
-              archive = json;
-              break;
-            }
-          } catch {
-            // try next candidate path
-          }
-        }
-
+        const archive = await this.fetchArchiveFile('history-2025-now.json');
         if (!archive) return;
 
-        const historicalDraws = decodeCompactHistoryArchive(archive);
-        if (historicalDraws.length === 0) return;
-
-        // Nạp dữ liệu lịch sử bổ sung mà KHÔNG ghi đè các bản ghi mới hơn từ live sync
-        const existingKeys = new Set<string>(
-          this.results.map((r) =>
-            r.region === 'VIETLOTT'
-              ? `${r.station_code}_${r.game_type}_${r.draw_date}_${r.draw_period}`
-              : `${r.region}_${r.station_code}_${r.draw_date}`
-          )
-        );
-
-        const additions: DrawResult[] = [];
-        for (const d of historicalDraws) {
-          const key =
-            d.region === 'VIETLOTT'
-              ? `${d.station_code}_${d.game_type}_${d.draw_date}_${d.draw_period}`
-              : `${d.region}_${d.station_code}_${d.draw_date}`;
-          if (!existingKeys.has(key)) {
-            existingKeys.add(key);
-            additions.push(d);
-          }
-        }
-
-        if (additions.length > 0) {
-          this.results = [...this.results, ...additions];
-        }
+        this.appendArchiveDraws([archive]);
 
         this.syncStatus = {
           ...this.syncStatus,
           mode: 'REAL_API',
           realCount: this.results.length,
           historyLoaded: true,
-          historyFromDate: archive.fromDate || '2025-01-01',
+          historyFromDate: this.syncStatus.deepHistoryLoaded
+            ? this.syncStatus.historyFromDate || '2010-01-01'
+            : archive.fromDate || '2025-01-01',
           historyToDate: archive.toDate || null,
         };
         this.notify();
@@ -454,6 +464,59 @@ class LotteryFeedRepository {
     })();
 
     return this.historyLoadingPromise;
+  }
+
+  async ensureDeepHistoryLoaded(): Promise<void> {
+    if (this.syncStatus.deepHistoryLoaded) return;
+    if (this.deepHistoryLoadingPromise) return this.deepHistoryLoadingPromise;
+
+    this.deepHistoryLoadingPromise = (async () => {
+      try {
+        this.syncStatus = { ...this.syncStatus, deepHistoryLoading: true };
+        this.notify();
+
+        await this.loadHistoricalArchive();
+
+        const shardFiles = [
+          'history-2020-2024.json',
+          'history-2015-2019.json',
+          'history-2010-2014.json',
+        ];
+        const fetched = await Promise.all(shardFiles.map((f) => this.fetchArchiveFile(f)));
+        const validArchives = fetched.filter((a): a is CompactHistoryArchive => a !== null);
+
+        if (validArchives.length > 0) {
+          this.appendArchiveDraws(validArchives);
+          const earliest = validArchives
+            .map((a) => a.fromDate)
+            .filter(Boolean)
+            .sort()[0];
+
+          this.syncStatus = {
+            ...this.syncStatus,
+            mode: 'REAL_API',
+            realCount: this.results.length,
+            historyLoaded: true,
+            deepHistoryLoaded: true,
+            deepHistoryLoading: false,
+            historyFromDate: earliest || '2010-01-01',
+          };
+          this.notify();
+        } else {
+          this.syncStatus = { ...this.syncStatus, deepHistoryLoading: false };
+          this.notify();
+        }
+      } catch {
+        this.syncStatus = { ...this.syncStatus, deepHistoryLoading: false };
+        this.notify();
+      } finally {
+        if (!this.syncStatus.deepHistoryLoaded) {
+          this.deepHistoryLoadingPromise = null;
+        }
+      }
+    })();
+
+    return this.deepHistoryLoadingPromise;
   }
 
   subscribe(fn: () => void): () => void {

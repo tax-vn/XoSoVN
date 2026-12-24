@@ -1,0 +1,75 @@
+{
+  "version": 2,
+  "generatedAt": "2026-12-24T17:45:02.594Z",
+  "fromDate": "2010-01-01",
+  "toDate": "2026-12-24",
+  "counts": {
+    "total": 44684,
+    "mn": 19075,
+    "mt": 14353,
+    "mb": 6112,
+    "vietlott": 5144
+  },
+  "shards": [
+    {
+      "id": "2025-now",
+      "file": "history-2025-now.json",
+      "tier": "primary",
+      "fromDate": "2025-01-01",
+      "toDate": "2026-12-24",
+      "sizeKb": 784,
+      "counts": {
+        "total": 6275,
+        "mn": 2272,
+        "mt": 1756,
+        "mb": 715,
+        "vietlott": 1532
+      }
+    },
+    {
+      "id": "2020-2024",
+      "file": "history-2020-2024.json",
+      "tier": "deep",
+      "fromDate": "2020-01-01",
+      "toDate": "2024-12-31",
+      "sizeKb": 1749,
+      "counts": {
+        "total": 14152,
+        "mn": 5324,
+        "mt": 4258,
+        "mb": 1785,
+        "vietlott": 2785
+      }
+    },
+    {
+      "id": "2015-2019",
+      "file": "history-2015-2019.json",
+      "tier": "deep",
+      "fromDate": "2015-01-01",
+      "toDate": "2019-12-31",
+      "sizeKb": 1701,
+      "counts": {
+        "total": 12546,
+        "mn": 5739,
+        "mt": 4174,
+        "mb": 1806,
+        "vietlott": 827
+      }
+    },
+    {
+      "id": "2010-2014",
+      "file": "history-2010-2014.json",
+      "tier": "deep",
+      "fromDate": "2010-01-01",
+      "toDate": "2014-12-31",
+      "sizeKb": 1659,
+      "counts": {
+        "total": 11711,
+        "mn": 5740,
+        "mt": 4165,
+        "mb": 1806,
+        "vietlott": 0
+      }
+    }
+  ]
+}

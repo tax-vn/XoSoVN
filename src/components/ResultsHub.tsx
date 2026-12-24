@@ -123,6 +123,12 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
     return lotteryFeedService.subscribe(() => setFeedTick((t) => t + 1));
   }, []);
 
+  useEffect(() => {
+    if (activeTab === 'ARCHIVE') {
+      void lotteryFeedService.ensureDeepHistoryLoaded();
+    }
+  }, [activeTab]);
+
   const copyOrShareText = async (title: string, text: string, shareMode: 'COPY' | 'SHARE') => {
     if (shareMode === 'SHARE' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
@@ -1202,10 +1208,13 @@ export const ResultsHub: React.FC<ResultsHubProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
-                  Kho lưu trữ kết quả lịch sử ({totalStoredDraws.toLocaleString('vi-VN')} kỳ từ 01/01/2025)
+                  Kho lưu trữ kết quả lịch sử ({totalStoredDraws.toLocaleString('vi-VN')} kỳ từ{' '}
+                  {formatDateVN(syncStatus.historyFromDate || '2010-01-01')})
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Lọc theo khoảng ngày, thứ trong tuần, nhà đài hoặc mã kỳ quay Vietlott và xuất CSV/Excel.
+                  {syncStatus.deepHistoryLoading
+                    ? 'Đang nạp đầy đủ bộ dữ liệu lịch sử 2010–2024 (hơn 44.600 kỳ)...'
+                    : 'Lọc theo khoảng ngày từ 01/01/2010 đến nay, thứ trong tuần, nhà đài hoặc mã kỳ Vietlott và xuất CSV/Excel.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">

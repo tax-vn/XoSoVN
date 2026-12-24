@@ -106,28 +106,46 @@ function scoreDomainNumbers(
     cycleRaw[num] = gaussianPeak;
   });
 
-  // 3. Markov Transition / Co-occurrence Matrix
-  // Đếm xác suất chuyển tiếp: số `b` xuất hiện ở kỳ t+1 sau khi số `a` xuất hiện ở kỳ t
-  const transitions: Record<string, Record<string, number>> = {};
-  for (let t = 0; t < drawSets.length - 1; t++) {
-    const prev = drawSets[t];
-    const next = drawSets[t + 1];
-    for (const a of prev) {
-      if (!transitions[a]) transitions[a] = {};
-      for (const b of next) {
-        transitions[a][b] = (transitions[a][b] || 0) + 1;
+  // 3. Markov Transition / Co-occurrence Matrix (tối ưu Int32Array O(1) để chạy mượt trên >20.000 kỳ từ 2010)
+  const uSize = universe.length;
+  const idxOf = new Map<string, number>();
+  for (let i = 0; i < uSize; i++) idxOf.set(universe[i], i);
+
+  const drawIdxSets: number[][] = drawSets.map((nums) => {
+    const arr: number[] = [];
+    for (const num of nums) {
+      const idx = idxOf.get(num);
+      if (idx !== undefined) arr.push(idx);
+    }
+    return arr;
+  });
+
+  const transMatrix = new Int32Array(uSize * uSize);
+  const outTotals = new Int32Array(uSize);
+  for (let t = 0; t < drawIdxSets.length - 1; t++) {
+    const prev = drawIdxSets[t];
+    const next = drawIdxSets[t + 1];
+    const nextLen = next.length;
+    for (let i = 0; i < prev.length; i++) {
+      const aIdx = prev[i];
+      const rowOffset = aIdx * uSize;
+      outTotals[aIdx] += nextLen;
+      for (let j = 0; j < nextLen; j++) {
+        transMatrix[rowOffset + next[j]] += 1;
       }
     }
   }
 
-  const latestNumbers = drawSets[drawSets.length - 1] || [];
-  for (const a of latestNumbers) {
-    const trans = transitions[a];
-    if (!trans) continue;
-    const totalOut = Object.values(trans).reduce((s, v) => s + v, 0) || 1;
-    for (const [b, cnt] of Object.entries(trans)) {
-      if (markovRaw[b] !== undefined) {
-        markovRaw[b] += cnt / totalOut;
+  const latestIdx = drawIdxSets[drawIdxSets.length - 1] || [];
+  for (let i = 0; i < latestIdx.length; i++) {
+    const aIdx = latestIdx[i];
+    const totalOut = outTotals[aIdx];
+    if (totalOut <= 0) continue;
+    const rowOffset = aIdx * uSize;
+    for (let bIdx = 0; bIdx < uSize; bIdx++) {
+      const cnt = transMatrix[rowOffset + bIdx];
+      if (cnt > 0) {
+        markovRaw[universe[bIdx]] += cnt / totalOut;
       }
     }
   }
@@ -455,8 +473,10 @@ export function runHistoricalBacktest(
   let hitCount = 0;
   let totalMatches = 0;
 
+  const MAX_BACKTEST_WINDOW = 600;
   for (let i = drawsAsc.length - availableTests; i < drawsAsc.length; i++) {
-    const trainSlice = drawsAsc.slice(0, i);
+    const trainStart = Math.max(0, i - MAX_BACKTEST_WINDOW);
+    const trainSlice = drawsAsc.slice(trainStart, i);
     const targetDraw = drawsAsc[i];
     const scored = scoreDomainNumbers(trainSlice, universe, extractFn, strategy);
     const predicted = scored.slice(0, topK).map((s) => s.num);

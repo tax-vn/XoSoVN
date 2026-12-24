@@ -69,15 +69,16 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
   const [subMode, setSubMode] = useState<'ANALYTICS' | 'FORECAST' | 'AI_PRO'>('ANALYTICS');
   const [domain, setDomain] = useState<DomainOption>('XSKT_MB');
   const [stationFilter, setStationFilter] = useState<string>('ALL');
-  const [periodLimit, setPeriodLimit] = useState<number>(60);
+  const [periodLimit, setPeriodLimit] = useState<number>(100);
   const [strategy, setStrategy] = useState<ForecastStrategy>('COMPOSITE');
   const [feedTick, setFeedTick] = useState(0);
 
   useEffect(() => {
-    void lotteryFeedService.loadHistoricalArchive();
+    void lotteryFeedService.ensureDeepHistoryLoaded();
     return lotteryFeedService.subscribe(() => setFeedTick((t) => t + 1));
   }, []);
 
+  const syncStatus = lotteryFeedService.getSyncStatus();
   const isXskt = domain.startsWith('XSKT');
 
   useEffect(() => {
@@ -218,7 +219,7 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
     return { topHot: [], topCold: [] };
   }, [isXskt, xsktReport, vietlottReport, rawDraws, backtestSummary]);
 
-  const periodSlug = periodLimit === 0 ? 'tu_2025' : `${periodLimit}ky`;
+  const periodSlug = periodLimit === 0 ? 'tu_2010' : `${periodLimit}ky`;
 
   const handleExportAnalyticsCsv = () => {
     if (isXskt && xsktReport) {
@@ -374,10 +375,10 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
               {(
                 [
                   { val: 30, label: '30 kỳ' },
-                  { val: 60, label: '60 kỳ' },
                   { val: 100, label: '100 kỳ' },
                   { val: 365, label: '365 kỳ' },
-                  { val: 0, label: 'Từ 2025' },
+                  { val: 1000, label: '1.000 kỳ' },
+                  { val: 0, label: 'Từ 2010' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -404,11 +405,17 @@ export const AnalyticsForecastView: React.FC<AnalyticsForecastViewProps> = ({
                   {rawDraws.length.toLocaleString('vi-VN')} kỳ
                 </strong>
               </span>
-              {rawDraws.length > 0 && (
-                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {formatDateVN(rawDraws[rawDraws.length - 1].draw_date)} –{' '}
-                  {formatDateVN(rawDraws[0].draw_date)}
+              {syncStatus.deepHistoryLoading ? (
+                <span className="block text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                  Đang nạp kho lịch sử 2010–2024...
                 </span>
+              ) : (
+                rawDraws.length > 0 && (
+                  <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {formatDateVN(rawDraws[rawDraws.length - 1].draw_date)} –{' '}
+                    {formatDateVN(rawDraws[0].draw_date)}
+                  </span>
+                )
               )}
             </div>
           </div>

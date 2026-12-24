@@ -140,7 +140,7 @@ export async function runWorkerProAiAnalysis(
   const cleanKey = apiKey?.trim();
   if (!cleanKey || cleanKey === 'MY_GEMINI_API_KEY') {
     const err = new Error(
-      'Chưa cấu hình khóa bí mật GEMINI_API_KEY trên Cloudflare Worker. Quản trị viên hãy chạy lệnh: npx wrangler secret put GEMINI_API_KEY.'
+      'Chưa cấu hình khóa bí mật GEMINI_API_KEY trên Cloudflare Worker. Vào Cloudflare Dashboard -> Settings -> Variables and Secrets -> Add -> chọn Type: Secret, tên GEMINI_API_KEY.'
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;

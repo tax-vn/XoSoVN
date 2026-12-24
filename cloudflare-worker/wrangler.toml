@@ -2,6 +2,8 @@ name = "xosovn-live-worker"
 main = "src/index.ts"
 compatibility_date = "2025-12-01"
 compatibility_flags = ["nodejs_compat"]
+# Giữ nguyên toàn bộ biến môi trường & khóa bí mật (GEMINI_API_KEY...) đã cấu hình trên Cloudflare Dashboard sau mỗi lần deploy
+keep_vars = true
 
 [build]
 # Tự động đóng gói giao diện React/Vite vào ./web-dist trước mỗi lần Cloudflare deploy Worker

@@ -37,13 +37,14 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Auto-sync daily Vietnamese lottery results (XSKT 3 Miền & Vietlott)
-        run: npm run sync:daily || echo "Warning: Upstream sync skipped, keeping cached snapshot"
+      - name: Auto-sync daily Vietnamese lottery results
+        run: |
+          npm run sync:daily || echo "Upstream sync skipped, keeping cached snapshot"
 
       - name: Build Vite production bundle
-        env:
-          VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
-        run: npm run build
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          VITE_BASE_PATH="/${REPO_NAME}/" npm run build
 
       - name: Add SPA 404 fallback
         run: cp dist/index.html dist/404.html

@@ -25,6 +25,12 @@ const MINH_NGOC_URLS = {
   POWER_655: 'https://www.minhngoc.net.vn/ket-qua-xo-so/dien-toan-vietlott/power-6x55.html',
 } as const;
 
+const MINH_NGOC_LIVE_URLS = {
+  MN: 'https://www.minhngoc.net.vn/xo-so-truc-tiep/mien-nam.html',
+  MT: 'https://www.minhngoc.net.vn/xo-so-truc-tiep/mien-trung.html',
+  MB: 'https://www.minhngoc.net.vn/xo-so-truc-tiep/mien-bac.html',
+} as const;
+
 const REGIONAL_RSS_URLS = {
   MB: 'https://xskt.com.vn/rss-feed/mien-bac-xsmb.rss',
   MN: 'https://xskt.com.vn/rss-feed/mien-nam-xsmn.rss',
@@ -348,8 +354,24 @@ function dmyToIso(dmy: string): string | null {
   return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
-async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult[]> {
-  const url = MINH_NGOC_URLS[region];
+function countXsktPrizeNums(prizes: XsktPrizes): number {
+  return (
+    (prizes.g8?.length || 0) +
+    prizes.g7.length +
+    prizes.g6.length +
+    prizes.g5.length +
+    prizes.g4.length +
+    prizes.g3.length +
+    prizes.g2.length +
+    prizes.g1.length +
+    prizes.db.length
+  );
+}
+
+async function fetchMinhNgocXsktFromUrl(
+  region: 'MN' | 'MT' | 'MB',
+  url: string
+): Promise<DrawResult[]> {
   const res = await fetchTextSafe(url);
   if (!res.ok || !res.text) return [];
 
@@ -377,19 +399,13 @@ async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult
         g7: extractMinhNgocCellNums(box, 'giai7'),
       };
 
-      const totalCount =
-        prizes.db.length +
-        prizes.g1.length +
-        prizes.g2.length +
-        prizes.g3.length +
-        prizes.g4.length +
-        prizes.g5.length +
-        prizes.g6.length +
-        prizes.g7.length;
-      if (totalCount < 10) continue;
+      const totalCount = countXsktPrizeNums(prizes);
+      if (totalCount < 1) continue;
 
       // Extract real MB Special Prize symbols (Mã ký hiệu trúng Đặc Biệt)
-      const symMatch = box.match(/class=["']loaive_content["'][^>]*>([\s\S]*?)<\/div>/i);
+      const symMatch =
+        box.match(/class=["']loaive_content["'][^>]*>([\s\S]*?)<\/div>/i) ||
+        box.match(/id=["']loaive_\d+["'][^>]*>([\s\S]*?)<\/span>/i);
       if (symMatch) {
         const syms = decodeHtmlText(symMatch[1])
           .split(/[\s,\-]+/)
@@ -408,7 +424,7 @@ async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult
         game_type: 'XSKT_MB',
         draw_date: drawDate,
         draw_period: drawDate,
-        status: prizes.db.length > 0 ? 'COMPLETED' : 'LIVE',
+        status: prizes.db.length > 0 && totalCount >= 27 ? 'COMPLETED' : 'LIVE',
         prizes_json: prizes,
         published_at: `${drawDate}T18:35:00+07:00`,
       });
@@ -434,17 +450,8 @@ async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult
           db: extractMinhNgocCellNums(stTable, 'giaidb'),
         };
 
-        const totalCount =
-          (prizes.g8?.length || 0) +
-          prizes.g7.length +
-          prizes.g6.length +
-          prizes.g5.length +
-          prizes.g4.length +
-          prizes.g3.length +
-          prizes.g2.length +
-          prizes.g1.length +
-          prizes.db.length;
-        if (totalCount < 8) continue;
+        const totalCount = countXsktPrizeNums(prizes);
+        if (totalCount < 1) continue;
 
         draws.push({
           id: `mn_${region.toLowerCase()}_${station.code}_${drawDate}`,
@@ -454,7 +461,7 @@ async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult
           game_type: gameType,
           draw_date: drawDate,
           draw_period: drawDate,
-          status: prizes.db.length > 0 ? 'COMPLETED' : 'LIVE',
+          status: prizes.db.length > 0 && totalCount >= 18 ? 'COMPLETED' : 'LIVE',
           prizes_json: prizes,
           published_at: `${drawDate}T${region === 'MN' ? '16:40' : '17:40'}:00+07:00`,
         });
@@ -463,6 +470,30 @@ async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult
   }
 
   return draws;
+}
+
+async function fetchMinhNgocXskt(region: 'MN' | 'MT' | 'MB'): Promise<DrawResult[]> {
+  const [liveDraws, archiveDraws] = await Promise.all([
+    fetchMinhNgocXsktFromUrl(region, MINH_NGOC_LIVE_URLS[region]),
+    fetchMinhNgocXsktFromUrl(region, MINH_NGOC_URLS[region]),
+  ]);
+
+  const byKey = new Map<string, DrawResult>();
+  for (const d of [...liveDraws, ...archiveDraws]) {
+    const key = `${d.region}_${d.station_code}_${d.draw_date}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, d);
+    } else {
+      const existingCount = countXsktPrizeNums(existing.prizes_json as XsktPrizes);
+      const nextCount = countXsktPrizeNums(d.prizes_json as XsktPrizes);
+      if (nextCount > existingCount) {
+        byKey.set(key, d);
+      }
+    }
+  }
+
+  return Array.from(byKey.values());
 }
 
 function parseMinhNgocVietlottHtml(
@@ -932,12 +963,12 @@ let cachedSync: { payload: RealLotterySyncPayload; fetchedAtMs: number } | null 
 let inFlightSync: Promise<RealLotterySyncPayload> | null = null;
 
 function getCacheTtlMs(): number {
-  // Shorter cache (45s) during Vietnam live draw hours (16:00 - 19:00 UTC+7), 3 min otherwise
+  // Shorter cache (15s) during Vietnam live draw hours (16:00 - 19:00 UTC+7), 3 min otherwise
   const vnHour = (new Date().getUTCHours() + 7) % 24;
-  return vnHour >= 16 && vnHour <= 19 ? 45_000 : 180_000;
+  return vnHour >= 16 && vnHour <= 19 ? 15_000 : 180_000;
 }
 
-const FORCE_REFRESH_COOLDOWN_MS = 10_000;
+const FORCE_REFRESH_COOLDOWN_MS = 5_000;
 
 export async function getRealLotterySync(forceRefresh = false): Promise<RealLotterySyncPayload> {
   const now = Date.now();

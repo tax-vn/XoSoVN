@@ -1,12 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Maximize2,
-  Minimize2,
-  Play,
+  CheckCircle2,
+  Clock,
   Radio,
-  RotateCcw,
-  Square,
-  Tv,
+  RefreshCw,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,65 +20,102 @@ import {
   lotteryFeedService,
   playDrawLockChime,
 } from '../services/lotteryFeed/lotteryFeedService';
-import { XsktPrizes } from '../types/lottery';
+import { DrawResult, VietlottPrizes, XsktPrizes } from '../types/lottery';
 
-type SimMode = 'MN_3_STATIONS' | 'MB_27_PRIZES' | 'POWER_655';
+type LiveTab = 'MN' | 'MT' | 'MB' | 'VIETLOTT';
 
-interface MnSimCell {
-  stationCode: string;
-  tier: keyof XsktPrizes;
-  slotIndex: number;
+const POLL_INTERVAL_SECONDS = 15;
+
+const MN_MT_TIERS: {
+  key: keyof XsktPrizes;
+  label: string;
   digits: number;
-  target: string;
+  slots: number;
+  isSpecial?: boolean;
+}[] = [
+  { key: 'g8', label: 'Giải 8', digits: 2, slots: 1 },
+  { key: 'g7', label: 'Giải 7', digits: 3, slots: 1 },
+  { key: 'g6', label: 'Giải 6', digits: 4, slots: 3 },
+  { key: 'g5', label: 'Giải 5', digits: 4, slots: 1 },
+  { key: 'g4', label: 'Giải 4', digits: 5, slots: 7 },
+  { key: 'g3', label: 'Giải 3', digits: 5, slots: 2 },
+  { key: 'g2', label: 'Giải 2', digits: 5, slots: 1 },
+  { key: 'g1', label: 'Giải 1', digits: 5, slots: 1 },
+  { key: 'db', label: 'Đặc Biệt', digits: 6, slots: 1, isSpecial: true },
+];
+
+const MB_TIERS: {
+  key: keyof XsktPrizes;
+  label: string;
+  slots: number;
+  digits: number;
+  cols: string;
+  isSpecial?: boolean;
+}[] = [
+  { key: 'db', label: 'Đặc Biệt', slots: 1, digits: 5, cols: 'grid-cols-1', isSpecial: true },
+  { key: 'g1', label: 'Giải Nhất', slots: 1, digits: 5, cols: 'grid-cols-1' },
+  { key: 'g2', label: 'Giải Nhì', slots: 2, digits: 5, cols: 'grid-cols-2' },
+  { key: 'g3', label: 'Giải Ba', slots: 6, digits: 5, cols: 'grid-cols-3' },
+  { key: 'g4', label: 'Giải Tư', slots: 4, digits: 4, cols: 'grid-cols-4' },
+  { key: 'g5', label: 'Giải Năm', slots: 6, digits: 4, cols: 'grid-cols-3' },
+  { key: 'g6', label: 'Giải Sáu', slots: 3, digits: 3, cols: 'grid-cols-3' },
+  { key: 'g7', label: 'Giải Bảy', slots: 4, digits: 2, cols: 'grid-cols-4' },
+];
+
+function getInitialLiveTab(): LiveTab {
+  const statuses = getLiveScheduleStatuses(getVietnamNow());
+  const active = statuses.find((s) => s.state === 'LIVE');
+  if (active) return active.id;
+  return 'MN';
 }
 
-function randDigits(len: number): string {
-  const max = Math.pow(10, len);
-  return String(Math.floor(Math.random() * max)).padStart(len, '0');
+function collectPrizeSignatureMap(draws: DrawResult[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const d of draws) {
+    if (d.region === 'VIETLOTT') {
+      const vp = d.prizes_json as VietlottPrizes;
+      (vp.numbers || []).forEach((n, idx) => {
+        map[`${d.game_type}-${d.draw_date}-n-${idx}`] = n;
+      });
+      if (vp.specialBall) {
+        map[`${d.game_type}-${d.draw_date}-sp`] = vp.specialBall;
+      }
+    } else {
+      const xp = d.prizes_json as XsktPrizes;
+      (['g8', 'g7', 'g6', 'g5', 'g4', 'g3', 'g2', 'g1', 'db'] as (keyof XsktPrizes)[]).forEach(
+        (tier) => {
+          const arr = (xp[tier] as string[] | undefined) || [];
+          arr.forEach((val, idx) => {
+            if (val) {
+              map[`${d.station_code}-${d.draw_date}-${tier}-${idx}`] = val;
+            }
+          });
+        }
+      );
+    }
+  }
+  return map;
 }
 
 export const LiveDrawView: React.FC = () => {
   const [vnNow, setVnNow] = useState(getVietnamNow());
+  const [activeTab, setActiveTab] = useState<LiveTab>(getInitialLiveTab);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [simMode, setSimMode] = useState<SimMode>('MN_3_STATIONS');
-  const [isRunning, setIsRunning] = useState(false);
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [showPipStream, setShowPipStream] = useState(true);
-  const [pipExpanded, setPipExpanded] = useState(false);
+  const [feedTick, setFeedTick] = useState(0);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [pollCountdown, setPollCountdown] = useState(POLL_INTERVAL_SECONDS);
+  const [headTailStationIdx, setHeadTailStationIdx] = useState(0);
+  const [flashKeys, setFlashKeys] = useState<Set<string>>(new Set());
 
-  // Rolling random display ticker
-  const [rollingTick, setRollingTick] = useState(0);
+  const prevSignatureRef = useRef<Record<string, string> | null>(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
 
-  // Trạng thái giả lập MN 3 đài song song
-  const todayStations = useMemo(() => {
-    const wd = vnNow.getDay();
-    return getStationsByWeekday('MN', wd).slice(0, 3);
-  }, [vnNow]);
-
-  const [mnLiveBoard, setMnLiveBoard] = useState<Record<string, XsktPrizes>>({});
-  const [mnActiveKey, setMnActiveKey] = useState<string | null>(null);
-  const [mnJustLocked, setMnJustLocked] = useState<string | null>(null);
-
-  // Trạng thái giả lập MB 27 giải
-  const [mbLiveBoard, setMbLiveBoard] = useState<XsktPrizes>({
-    db: [],
-    g1: [],
-    g2: [],
-    g3: [],
-    g4: [],
-    g5: [],
-    g6: [],
-    g7: [],
-    symbols: ['4AD1', '7AD4', '9AD8', '11AD2', '14AD5', '15AD9'],
-  });
-  const [mbActiveSlot, setMbActiveSlot] = useState<string | null>(null);
-
-  // Trạng thái giả lập Power 6/55
-  const [powerBalls, setPowerBalls] = useState<string[]>([]);
-  const [powerSpecial, setPowerSpecial] = useState<string | null>(null);
-  const [powerRollingIndex, setPowerRollingIndex] = useState<number>(-1);
-
-  const timerRef = useRef<number | null>(null);
+  // Đăng ký nhận dữ liệu mới từ lotteryFeedService
+  useEffect(() => {
+    const unsub = lotteryFeedService.subscribe(() => setFeedTick((t) => t + 1));
+    return unsub;
+  }, []);
 
   // Cập nhật đồng hồ UTC+7 mỗi giây
   useEffect(() => {
@@ -89,298 +123,360 @@ export const LiveDrawView: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Hiệu ứng nhảy số rolling 110ms khi đang quay
-  useEffect(() => {
-    if (!isRunning) return;
-    const id = window.setInterval(() => setRollingTick((t) => t + 1), 110);
-    return () => window.clearInterval(id);
-  }, [isRunning]);
-
-  const stopSimulator = () => {
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setIsRunning(false);
-    setMnActiveKey(null);
-    setMbActiveSlot(null);
-    setPowerRollingIndex(-1);
-  };
-
-  useEffect(() => () => stopSimulator(), []);
-
   const scheduleStatuses = useMemo(() => getLiveScheduleStatuses(vnNow), [vnNow]);
-  const jackpots = useMemo(() => lotteryFeedService.getLatestJackpots(), []);
+  const anyRegionLive = useMemo(
+    () => scheduleStatuses.some((s) => s.state === 'LIVE'),
+    [scheduleStatuses]
+  );
+  const activeRegionStatus = useMemo(
+    () => scheduleStatuses.find((s) => s.id === activeTab) || scheduleStatuses[0],
+    [scheduleStatuses, activeTab]
+  );
 
-  // Bắt đầu mô phỏng quay thưởng Live đúng trình tự nhà đài Việt Nam
-  const startLiveSimulation = () => {
-    stopSimulator();
-    setIsCompleted(false);
-    setIsRunning(true);
+  const handleManualRefresh = useCallback(async () => {
+    setManualSyncing(true);
+    try {
+      await lotteryFeedService.syncRealResults(true);
+      setPollCountdown(POLL_INTERVAL_SECONDS);
+    } finally {
+      setManualSyncing(false);
+    }
+  }, []);
 
-    if (simMode === 'MN_3_STATIONS') {
-      const emptyBoard: Record<string, XsktPrizes> = {};
-      todayStations.forEach((st) => {
-        emptyBoard[st.code] = {
-          g8: [''],
-          g7: [''],
-          g6: ['', '', ''],
-          g5: [''],
-          g4: ['', '', '', '', '', '', ''],
-          g3: ['', ''],
-          g2: [''],
-          g1: [''],
-          db: [''],
-        };
+  // Đồng bộ ngay khi mở trang Quay trực tiếp
+  useEffect(() => {
+    void lotteryFeedService.syncRealResults(anyRegionLive);
+  }, [anyRegionLive]);
+
+  // Tự động kéo kết quả thật mỗi 15 giây trong khung giờ đang quay thưởng
+  useEffect(() => {
+    if (!anyRegionLive) {
+      setPollCountdown(POLL_INTERVAL_SECONDS);
+      return;
+    }
+
+    const countdownId = window.setInterval(() => {
+      setPollCountdown((prev) => {
+        if (prev <= 1) {
+          void lotteryFeedService.syncRealResults(true);
+          return POLL_INTERVAL_SECONDS;
+        }
+        return prev - 1;
       });
-      setMnLiveBoard(emptyBoard);
+    }, 1000);
 
-      // Trình tự thực tế Miền Nam: Giải 8 -> Giải 7 -> ... -> Giải Nhất -> Giải Đặc Biệt
-      const tierOrder: { key: keyof XsktPrizes; slots: number; digits: number }[] = [
-        { key: 'g8', slots: 1, digits: 2 },
-        { key: 'g7', slots: 1, digits: 3 },
-        { key: 'g6', slots: 3, digits: 4 },
-        { key: 'g5', slots: 1, digits: 4 },
-        { key: 'g4', slots: 7, digits: 5 },
-        { key: 'g3', slots: 2, digits: 5 },
-        { key: 'g2', slots: 1, digits: 5 },
-        { key: 'g1', slots: 1, digits: 5 },
-        { key: 'db', slots: 1, digits: 6 },
-      ];
+    return () => window.clearInterval(countdownId);
+  }, [anyRegionLive]);
 
-      const queue: MnSimCell[] = [];
-      for (const tier of tierOrder) {
-        for (let slot = 0; slot < tier.slots; slot++) {
-          for (const st of todayStations) {
-            queue.push({
-              stationCode: st.code,
-              tier: tier.key,
-              slotIndex: slot,
-              digits: tier.digits,
-              target: randDigits(tier.digits),
-            });
-          }
-        }
-      }
+  // Reset đài đang xem Bảng Đầu Lô tô khi chuyển miền
+  useEffect(() => {
+    setHeadTailStationIdx(0);
+  }, [activeTab]);
 
-      let step = 0;
-      const runNext = () => {
-        if (step >= queue.length) {
-          setMnActiveKey(null);
-          setIsRunning(false);
-          setIsCompleted(true);
-          return;
-        }
-        const cell = queue[step];
-        const cellKey = `${cell.stationCode}-${cell.tier}-${cell.slotIndex}`;
-        setMnActiveKey(cellKey);
+  void feedTick;
+  const syncStatus = lotteryFeedService.getSyncStatus();
+  const todayIso = formatDateISO(vnNow);
+  const todayWeekday = vnNow.getDay();
+  const jackpots = lotteryFeedService.getLatestJackpots();
 
-        const delayMs = cell.tier === 'db' ? 900 : 260;
-        timerRef.current = window.setTimeout(() => {
-          setMnLiveBoard((prev) => {
-            const copy = { ...prev };
-            const stBoard = { ...copy[cell.stationCode] };
-            const arr = [...((stBoard[cell.tier] as string[]) || [])];
-            arr[cell.slotIndex] = cell.target;
-            (stBoard as Record<string, unknown>)[cell.tier] = arr;
-            copy[cell.stationCode] = stBoard;
-            return copy;
-          });
-          setMnJustLocked(cellKey);
-          if (soundEnabled) playDrawLockChime(cell.tier === 'db');
-          step += 1;
-          runNext();
-        }, delayMs);
+  // Lấy dữ liệu thật cho miền MN / MT đang chọn
+  const regionalBundle = useMemo(() => {
+    if (activeTab !== 'MN' && activeTab !== 'MT') {
+      return {
+        displayDate: todayIso,
+        isToday: false,
+        isLiveInProgress: false,
+        stations: [] as { code: string; name: string; draw?: DrawResult }[],
       };
-      runNext();
-    } else if (simMode === 'MB_27_PRIZES') {
-      // Trình tự thực tế Miền Bắc: Giải Nhất -> Nhì -> Ba -> Tư -> Năm -> Sáu -> Bảy -> Đặc Biệt
-      const emptyMb: XsktPrizes = {
-        db: [''],
-        g1: [''],
-        g2: ['', ''],
-        g3: ['', '', '', '', '', ''],
-        g4: ['', '', '', ''],
-        g5: ['', '', '', '', '', ''],
-        g6: ['', '', ''],
-        g7: ['', '', '', ''],
-        symbols: ['3BD1', '6BD4', '8BD7', '10BD2', '12BD6', '15BD9'],
-      };
-      setMbLiveBoard(emptyMb);
-
-      const order: { key: keyof XsktPrizes; slots: number; digits: number }[] = [
-        { key: 'g1', slots: 1, digits: 5 },
-        { key: 'g2', slots: 2, digits: 5 },
-        { key: 'g3', slots: 6, digits: 5 },
-        { key: 'g4', slots: 4, digits: 4 },
-        { key: 'g5', slots: 6, digits: 4 },
-        { key: 'g6', slots: 3, digits: 3 },
-        { key: 'g7', slots: 4, digits: 2 },
-        { key: 'db', slots: 1, digits: 5 },
-      ];
-
-      const queue: { key: keyof XsktPrizes; slot: number; target: string }[] = [];
-      for (const item of order) {
-        for (let i = 0; i < item.slots; i++) {
-          queue.push({ key: item.key, slot: i, target: randDigits(item.digits) });
-        }
-      }
-
-      let step = 0;
-      const runNext = () => {
-        if (step >= queue.length) {
-          setMbActiveSlot(null);
-          setIsRunning(false);
-          setIsCompleted(true);
-          return;
-        }
-        const cur = queue[step];
-        setMbActiveSlot(`${cur.key}-${cur.slot}`);
-        const delayMs = cur.key === 'db' ? 1100 : 280;
-        timerRef.current = window.setTimeout(() => {
-          setMbLiveBoard((prev) => {
-            const next = { ...prev };
-            const arr = [...((next[cur.key] as string[]) || [])];
-            arr[cur.slot] = cur.target;
-            (next as Record<string, unknown>)[cur.key] = arr;
-            return next;
-          });
-          if (soundEnabled) playDrawLockChime(cur.key === 'db');
-          step += 1;
-          runNext();
-        }, delayMs);
-      };
-      runNext();
-    } else {
-      // Vietlott Power 6/55: quay từng quả bóng 1 -> 6 + bóng Đặc biệt thứ 7
-      setPowerBalls([]);
-      setPowerSpecial(null);
-      const chosen = new Set<number>();
-      while (chosen.size < 7) {
-        chosen.add(Math.floor(Math.random() * 55) + 1);
-      }
-      const list = Array.from(chosen).map((n) => String(n).padStart(2, '0'));
-      const mainSix = list.slice(0, 6);
-      const special = list[6];
-
-      let step = 0;
-      const runNextBall = () => {
-        if (step >= 7) {
-          setPowerRollingIndex(-1);
-          setIsRunning(false);
-          setIsCompleted(true);
-          return;
-        }
-        setPowerRollingIndex(step);
-        timerRef.current = window.setTimeout(() => {
-          if (step < 6) {
-            setPowerBalls((prev) => [...prev, mainSix[step]]);
-            if (soundEnabled) playDrawLockChime(false);
-          } else {
-            setPowerSpecial(special);
-            if (soundEnabled) playDrawLockChime(true);
-          }
-          step += 1;
-          runNextBall();
-        }, 1050);
-      };
-      runNextBall();
     }
-  };
 
-  // Bảng Đầu-Đuôi tự động cập nhật Live theo từng giải vừa khóa
+    const todayDraws = lotteryFeedService.getXsktByRegionAndDate(activeTab, todayIso);
+    const todayScheduled = getStationsByWeekday(activeTab, todayWeekday);
+    const regionIsLiveNow = activeRegionStatus.state === 'LIVE';
+
+    if (todayDraws.length > 0) {
+      const drawByCode = new Map(todayDraws.map((d) => [d.station_code, d]));
+      const orderedStations: { code: string; name: string; draw?: DrawResult }[] = [];
+      const seen = new Set<string>();
+
+      for (const st of todayScheduled) {
+        seen.add(st.code);
+        orderedStations.push({ code: st.code, name: st.name, draw: drawByCode.get(st.code) });
+      }
+      for (const d of todayDraws) {
+        if (!seen.has(d.station_code)) {
+          orderedStations.push({ code: d.station_code, name: d.station_name, draw: d });
+        }
+      }
+
+      const anyIncomplete = orderedStations.some(
+        (s) => !s.draw || s.draw.status === 'LIVE' || (s.draw.prizes_json as XsktPrizes).db.length === 0
+      );
+
+      return {
+        displayDate: todayIso,
+        isToday: true,
+        isLiveInProgress: regionIsLiveNow || anyIncomplete,
+        stations: orderedStations,
+      };
+    }
+
+    // Nếu đang trong giờ quay của chính miền này nhưng chưa về giải đầu tiên -> hiện khung trực tiếp hôm nay
+    if (regionIsLiveNow) {
+      return {
+        displayDate: todayIso,
+        isToday: true,
+        isLiveInProgress: true,
+        stations: todayScheduled.map((st) => ({
+          code: st.code,
+          name: st.name,
+          draw: undefined as DrawResult | undefined,
+        })),
+      };
+    }
+
+    // Ngoài giờ quay và chưa có kết quả hôm nay -> hiển thị kỳ gần nhất có dữ liệu thật
+    const dates = lotteryFeedService.getAvailableDates(activeTab);
+    const latestDate = dates[0] || todayIso;
+    const latestDraws = lotteryFeedService.getXsktByRegionAndDate(activeTab, latestDate);
+    return {
+      displayDate: latestDate,
+      isToday: latestDate === todayIso,
+      isLiveInProgress: false,
+      stations: latestDraws.map((d) => ({
+        code: d.station_code,
+        name: d.station_name,
+        draw: d,
+      })),
+    };
+  }, [activeTab, todayIso, todayWeekday, activeRegionStatus.state, feedTick]);
+
+  // Lấy dữ liệu thật cho Miền Bắc
+  const mbBundle = useMemo(() => {
+    const todayMb = lotteryFeedService.getXsktByRegionAndDate('MB', todayIso)[0];
+    const mbScheduled = getStationsByWeekday('MB', todayWeekday)[0];
+    const mbIsLiveNow = scheduleStatuses.find((s) => s.id === 'MB')?.state === 'LIVE';
+
+    if (todayMb) {
+      const prizes = todayMb.prizes_json as XsktPrizes;
+      const incomplete = todayMb.status === 'LIVE' || prizes.db.length === 0;
+      return {
+        displayDate: todayIso,
+        isToday: true,
+        isLiveInProgress: mbIsLiveNow || incomplete,
+        stationName: todayMb.station_name,
+        draw: todayMb,
+      };
+    }
+
+    if (mbIsLiveNow) {
+      return {
+        displayDate: todayIso,
+        isToday: true,
+        isLiveInProgress: true,
+        stationName: mbScheduled?.name || 'Miền Bắc',
+        draw: undefined as DrawResult | undefined,
+      };
+    }
+
+    const dates = lotteryFeedService.getAvailableDates('MB');
+    const latestDate = dates[0] || todayIso;
+    const latestMb = lotteryFeedService.getXsktByRegionAndDate('MB', latestDate)[0];
+    return {
+      displayDate: latestDate,
+      isToday: latestDate === todayIso,
+      isLiveInProgress: false,
+      stationName: latestMb?.station_name || mbScheduled?.name || 'Miền Bắc',
+      draw: latestMb,
+    };
+  }, [todayIso, todayWeekday, scheduleStatuses, feedTick]);
+
+  // Lấy dữ liệu thật cho Vietlott Power 6/55 & Mega 6/45
+  const vietlottPowerLatest = useMemo(
+    () => lotteryFeedService.getVietlottLatest('POWER_655', 1)[0],
+    [feedTick]
+  );
+  const vietlottMegaLatest = useMemo(
+    () => lotteryFeedService.getVietlottLatest('MEGA_645', 1)[0],
+    [feedTick]
+  );
+
+  // Phát hiện số mới vừa khóa trong phiên Live để nháy sáng + phát âm thanh
+  useEffect(() => {
+    const relevantDraws: DrawResult[] = [];
+    if (activeTab === 'MN' || activeTab === 'MT') {
+      regionalBundle.stations.forEach((s) => {
+        if (s.draw) relevantDraws.push(s.draw);
+      });
+    } else if (activeTab === 'MB' && mbBundle.draw) {
+      relevantDraws.push(mbBundle.draw);
+    } else if (activeTab === 'VIETLOTT') {
+      if (vietlottPowerLatest) relevantDraws.push(vietlottPowerLatest);
+      if (vietlottMegaLatest) relevantDraws.push(vietlottMegaLatest);
+    }
+
+    const currentSig = collectPrizeSignatureMap(relevantDraws);
+    if (prevSignatureRef.current !== null) {
+      const newlyLocked: string[] = [];
+      let hasSpecial = false;
+      for (const [k, v] of Object.entries(currentSig)) {
+        if (prevSignatureRef.current[k] !== v) {
+          newlyLocked.push(k);
+          if (k.includes('-db-') || k.endsWith('-sp')) hasSpecial = true;
+        }
+      }
+      if (newlyLocked.length > 0) {
+        setFlashKeys(new Set(newlyLocked));
+        if (soundEnabledRef.current) {
+          playDrawLockChime(hasSpecial);
+        }
+        const clearId = window.setTimeout(() => setFlashKeys(new Set()), 2200);
+        prevSignatureRef.current = currentSig;
+        return () => window.clearTimeout(clearId);
+      }
+    }
+    prevSignatureRef.current = currentSig;
+  }, [activeTab, regionalBundle, mbBundle, vietlottPowerLatest, vietlottMegaLatest]);
+
+  // Bảng Đầu Lô tô cập nhật trực tiếp theo từng giải vừa mở
+  const activeHeadTailStation = useMemo(() => {
+    if (activeTab === 'MB') {
+      return {
+        name: mbBundle.stationName,
+        prizes: (mbBundle.draw?.prizes_json as XsktPrizes | undefined) || {
+          db: [],
+          g1: [],
+          g2: [],
+          g3: [],
+          g4: [],
+          g5: [],
+          g6: [],
+          g7: [],
+        },
+      };
+    }
+    if (activeTab === 'MN' || activeTab === 'MT') {
+      const safeIdx = Math.min(headTailStationIdx, Math.max(0, regionalBundle.stations.length - 1));
+      const st = regionalBundle.stations[safeIdx];
+      return {
+        name: st?.name || (activeTab === 'MN' ? 'Miền Nam' : 'Miền Trung'),
+        prizes: (st?.draw?.prizes_json as XsktPrizes | undefined) || {
+          db: [],
+          g1: [],
+          g2: [],
+          g3: [],
+          g4: [],
+          g5: [],
+          g6: [],
+          g7: [],
+          g8: [],
+        },
+      };
+    }
+    return null;
+  }, [activeTab, mbBundle, regionalBundle.stations, headTailStationIdx]);
+
   const liveHeadTail = useMemo(() => {
-    if (simMode === 'MB_27_PRIZES') {
-      return buildHeadTailTable(mbLiveBoard);
-    }
-    const firstStation = todayStations[0]?.code;
-    const board = firstStation ? mnLiveBoard[firstStation] : undefined;
-    if (!board) {
-      return buildHeadTailTable({ db: [], g1: [], g2: [], g3: [], g4: [], g5: [], g6: [], g7: [], g8: [] });
-    }
-    return buildHeadTailTable(board);
-  }, [simMode, mbLiveBoard, mnLiveBoard, todayStations]);
+    if (!activeHeadTailStation) return null;
+    return buildHeadTailTable(activeHeadTailStation.prizes);
+  }, [activeHeadTailStation]);
 
   const vnTimeString = `${String(vnNow.getHours()).padStart(2, '0')}:${String(
     vnNow.getMinutes()
   ).padStart(2, '0')}:${String(vnNow.getSeconds()).padStart(2, '0')}`;
 
+  const lastSyncedLabel = syncStatus.lastSyncedAt
+    ? new Date(syncStatus.lastSyncedAt).toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : '—';
+
   return (
     <div className="space-y-4 sm:space-y-5 relative">
-      {/* Thanh đồng hồ đếm ngược UTC+7 (Live Schedule Bar) */}
+      {/* Thanh đồng hồ & Lịch mở thưởng trực tuyến UTC+7 (bấm thẻ để chuyển nhanh miền) */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-brand" />
+            <Radio className={`w-4 h-4 text-brand ${anyRegionLive ? 'animate-pulse' : ''}`} />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Lịch mở thưởng trực tuyến hôm nay ({formatDateVN(formatDateISO(vnNow))})
+              Lịch mở thưởng trực tuyến hôm nay ({formatDateVN(todayIso)})
             </h2>
           </div>
           <div className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-            Giờ Việt Nam (UTC+7): <strong className="text-slate-900 dark:text-white">{vnTimeString}</strong>
+            Giờ Việt Nam (UTC+7):{' '}
+            <strong className="text-slate-900 dark:text-white">{vnTimeString}</strong>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mt-3">
-          {scheduleStatuses.map((st) => (
-            <div
-              key={st.id}
-              className={`rounded-lg border p-3 ${
-                st.state === 'LIVE'
-                  ? 'border-red-300 dark:border-red-800/80 bg-red-50/70 dark:bg-red-950/30'
-                  : st.state === 'UPCOMING'
-                  ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/25'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-white">{st.label}</span>
-                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">{st.drawTime}</span>
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold tabular-nums">
-                {st.state === 'LIVE' && (
-                  <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse shrink-0" />
-                )}
-                <span
-                  className={
-                    st.state === 'LIVE'
-                      ? 'text-red-700 dark:text-red-400'
-                      : st.state === 'UPCOMING'
-                      ? 'text-amber-800 dark:text-amber-300'
-                      : 'text-emerald-700 dark:text-emerald-400'
-                  }
-                >
-                  {st.state === 'LIVE'
-                    ? 'ĐANG QUAY (LIVE)'
+          {scheduleStatuses.map((st) => {
+            const isSelected = activeTab === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setActiveTab(st.id)}
+                className={`text-left rounded-lg border p-3 transition-all cursor-pointer ${
+                  st.state === 'LIVE'
+                    ? 'border-red-400 dark:border-red-700 bg-red-50/70 dark:bg-red-950/35'
                     : st.state === 'UPCOMING'
-                    ? `SẮP QUAY · ${st.countdownText}`
-                    : 'ĐÃ CÓ KẾT QUẢ'}
-                </span>
-              </div>
-            </div>
-          ))}
+                    ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/25'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
+                } ${isSelected ? 'ring-2 ring-red-500/40 shadow-xs' : 'hover:opacity-90'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    {st.label}
+                  </span>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    {st.drawTime}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+                  {st.state === 'LIVE' && (
+                    <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse shrink-0" />
+                  )}
+                  <span
+                    className={
+                      st.state === 'LIVE'
+                        ? 'text-red-700 dark:text-red-400'
+                        : st.state === 'UPCOMING'
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }
+                  >
+                    {st.state === 'LIVE'
+                      ? 'ĐANG QUAY (LIVE)'
+                      : st.state === 'UPCOMING'
+                      ? `SẮP QUAY · ${st.countdownText}`
+                      : 'ĐÃ CÓ KẾT QUẢ'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Thanh điều khiển Tường thuật & Giả lập Quay thưởng Live */}
+      {/* Thanh chọn trường quay & điều khiển cập nhật trực tiếp */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto no-scrollbar max-w-full">
           {(
             [
-              { id: 'MN_3_STATIONS', label: 'XSKT Miền Nam (3 đài)' },
-              { id: 'MB_27_PRIZES', label: 'XSKT Miền Bắc (27 giải)' },
-              { id: 'POWER_655', label: 'Vietlott Power 6/55' },
-            ] as { id: SimMode; label: string }[]
+              { id: 'MN', label: 'XSKT Miền Nam' },
+              { id: 'MT', label: 'XSKT Miền Trung' },
+              { id: 'MB', label: 'XSKT Miền Bắc' },
+              { id: 'VIETLOTT', label: 'Vietlott 6/55 & 6/45' },
+            ] as { id: LiveTab; label: string }[]
           ).map((m) => (
             <button
               key={m.id}
-              onClick={() => {
-                stopSimulator();
-                setSimMode(m.id);
-                setIsCompleted(false);
-              }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                simMode === m.id
+              type="button"
+              onClick={() => setActiveTab(m.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === m.id
                   ? 'bg-white dark:bg-slate-900 text-brand shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
@@ -392,124 +488,159 @@ export const LiveDrawView: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => setSoundEnabled((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4 text-brand" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
-            {soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}
+            {soundEnabled ? (
+              <Volume2 className="w-4 h-4 text-brand" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-slate-400" />
+            )}
+            {soundEnabled ? 'Âm báo: Bật' : 'Âm báo: Tắt'}
           </button>
 
           <button
-            onClick={() => setShowPipStream((p) => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            type="button"
+            disabled={manualSyncing || syncStatus.syncing}
+            onClick={() => void handleManualRefresh()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand hover:opacity-95 disabled:opacity-60 text-white text-xs font-bold transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Tv className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-            {showPipStream ? 'Ẩn PiP' : 'Mở PiP'}
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${manualSyncing || syncStatus.syncing ? 'animate-spin' : ''}`}
+            />
+            {manualSyncing || syncStatus.syncing
+              ? 'Đang lấy số...'
+              : anyRegionLive
+              ? `Cập nhật ngay (${pollCountdown}s)`
+              : 'Cập nhật ngay'}
           </button>
-
-          {!isRunning ? (
-            <button
-              onClick={startLiveSimulation}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand hover:opacity-95 text-white text-xs font-bold transition-opacity whitespace-nowrap shrink-0"
-            >
-              {isCompleted ? <RotateCcw className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              {isCompleted ? 'Chạy lại phiên Live' : 'Chạy thử quay Live'}
-            </button>
-          ) : (
-            <button
-              onClick={stopSimulator}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
-            >
-              <Square className="w-3.5 h-3.5" />
-              Dừng giả lập
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Màn hình tường thuật trực tiếp (Real-time Draw Board) */}
+      {/* Bảng kết quả trực tiếp (100% Dữ liệu thật từ Minh Ngọc Live & Cloudflare Worker) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div
+          className={`${
+            activeTab === 'VIETLOTT' ? 'lg:col-span-12' : 'lg:col-span-8'
+          } bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden`}
+        >
+          {/* Header bảng trường quay */}
           <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {isRunning && <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />}
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {simMode === 'MN_3_STATIONS'
-                  ? 'Trường quay trực tiếp XSKT Miền Nam (Giải 8 → Đặc Biệt)'
-                  : simMode === 'MB_27_PRIZES'
-                  ? 'Trường quay trực tiếp XSKT Miền Bắc (Giải Nhất → Bảy → Đặc Biệt)'
-                  : 'Trường quay trực tiếp Vietlott Power 6/55'}
-              </h3>
+            <div className="flex items-center gap-2 min-w-0">
+              {((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) ||
+              (activeTab === 'MB' && mbBundle.isLiveInProgress) ||
+              (activeTab === 'VIETLOTT' && activeRegionStatus.state === 'LIVE') ? (
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {activeTab === 'MN'
+                    ? `Trực tiếp XSKT Miền Nam — ${formatDateVN(regionalBundle.displayDate)}`
+                    : activeTab === 'MT'
+                    ? `Trực tiếp XSKT Miền Trung — ${formatDateVN(regionalBundle.displayDate)}`
+                    : activeTab === 'MB'
+                    ? `Trực tiếp XSKT Miền Bắc (${mbBundle.stationName}) — ${formatDateVN(mbBundle.displayDate)}`
+                    : 'Trực tiếp Vietlott Power 6/55 & Mega 6/45'}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  Nguồn Minh Ngọc Trực tiếp · Đồng bộ lúc {lastSyncedLabel}
+                  {anyRegionLive ? ` · Tự động cập nhật mỗi ${POLL_INTERVAL_SECONDS}s` : ''}
+                </p>
+              </div>
             </div>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {isRunning ? 'Đang quay thưởng...' : isCompleted ? 'Đã hoàn tất mở thưởng' : 'Sẵn sàng mô phỏng'}
+
+            <span className="text-xs font-semibold tabular-nums">
+              {((activeTab === 'MN' || activeTab === 'MT') && regionalBundle.isLiveInProgress) ||
+              (activeTab === 'MB' && mbBundle.isLiveInProgress) ? (
+                <span className="text-red-700 dark:text-red-400">Đang trực tiếp từng giải</span>
+              ) : activeTab !== 'VIETLOTT' &&
+                ((activeTab === 'MB' && !mbBundle.isToday) ||
+                  ((activeTab === 'MN' || activeTab === 'MT') && !regionalBundle.isToday)) ? (
+                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                  <Clock className="w-3.5 h-3.5" />
+                  Kỳ gần nhất · Hôm nay mở lúc {activeRegionStatus.drawTime}
+                </span>
+              ) : (
+                <span className="text-emerald-700 dark:text-emerald-400">Đã mở thưởng đủ giải</span>
+              )}
             </span>
           </div>
 
-          {/* 1. MN 3 ĐÀI SONG SONG */}
-          {simMode === 'MN_3_STATIONS' && (
+          {/* 1. BẢNG TRỰC TIẾP XSKT MIỀN NAM & MIỀN TRUNG */}
+          {(activeTab === 'MN' || activeTab === 'MT') && (
             <div className="overflow-x-auto">
-              <table className="w-full text-center border-collapse min-w-[460px]">
+              <table className="w-full text-center border-collapse min-w-[440px]">
                 <thead>
                   <tr className="bg-slate-100/70 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
-                    <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">Giải</th>
-                    {todayStations.map((st) => (
-                      <th key={st.code} className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700">
-                        {st.name}
+                    <th className="py-2.5 px-3 w-20 text-left border-r border-slate-200 dark:border-slate-700">
+                      Giải
+                    </th>
+                    {regionalBundle.stations.map((st) => (
+                      <th
+                        key={st.code}
+                        className="py-2.5 px-3 border-r last:border-r-0 border-slate-200 dark:border-slate-700"
+                      >
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span>{st.name}</span>
+                          {st.draw?.status === 'LIVE' && (
+                            <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                              Đang quay...
+                            </span>
+                          )}
+                        </div>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {(
-                    [
-                      { key: 'g8', label: 'Giải 8', digits: 2, slots: 1 },
-                      { key: 'g7', label: 'Giải 7', digits: 3, slots: 1 },
-                      { key: 'g6', label: 'Giải 6', digits: 4, slots: 3 },
-                      { key: 'g5', label: 'Giải 5', digits: 4, slots: 1 },
-                      { key: 'g4', label: 'Giải 4', digits: 5, slots: 7 },
-                      { key: 'g3', label: 'Giải 3', digits: 5, slots: 2 },
-                      { key: 'g2', label: 'Giải 2', digits: 5, slots: 1 },
-                      { key: 'g1', label: 'Giải 1', digits: 5, slots: 1 },
-                      { key: 'db', label: 'Đặc Biệt', digits: 6, slots: 1, isSpecial: true },
-                    ] as { key: keyof XsktPrizes; label: string; digits: number; slots: number; isSpecial?: boolean }[]
-                  ).map((row) => (
-                    <tr key={row.key} className={row.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}>
+                  {MN_MT_TIERS.map((row) => (
+                    <tr
+                      key={row.key}
+                      className={row.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}
+                    >
                       <td
                         className={`py-2 px-3 text-left text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
-                          row.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
+                          row.isSpecial
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         {row.label}
                       </td>
-                      {todayStations.map((st) => {
-                        const arr =
-                          ((mnLiveBoard[st.code]?.[row.key] as string[]) ||
-                            Array(row.slots).fill(''));
+                      {regionalBundle.stations.map((st) => {
+                        const prizes = st.draw?.prizes_json as XsktPrizes | undefined;
+                        const actualArr = (prizes?.[row.key] as string[] | undefined) || [];
+                        const slots = Array.from(
+                          { length: Math.max(row.slots, actualArr.length) },
+                          (_, i) => actualArr[i] || ''
+                        );
                         return (
-                          <td key={st.code} className="py-2 px-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800">
+                          <td
+                            key={st.code}
+                            className="py-2 px-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800"
+                          >
                             <div className="flex flex-col items-center gap-1">
-                              {arr.map((val, idx) => {
-                                const cellKey = `${st.code}-${row.key}-${idx}`;
-                                const isRolling = mnActiveKey === cellKey;
-                                const justLocked = mnJustLocked === cellKey;
+                              {slots.map((val, idx) => {
+                                const sigKey = `${st.code}-${regionalBundle.displayDate}-${row.key}-${idx}`;
+                                const justLocked = flashKeys.has(sigKey);
+                                const isWaitingLive = !val && regionalBundle.isLiveInProgress;
                                 return (
                                   <span
                                     key={idx}
                                     className={`font-mono tabular-nums px-1.5 rounded ${
                                       row.isSpecial
-                                        ? 'text-xl font-extrabold text-red-700 dark:text-red-400'
+                                        ? 'text-lg sm:text-xl font-extrabold text-red-700 dark:text-red-400'
                                         : 'text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100'
-                                    } ${isRolling ? 'text-amber-600 dark:text-amber-300 animate-digit-roll bg-amber-50 dark:bg-amber-950/60' : ''} ${
-                                      justLocked ? 'animate-lock-flash' : ''
-                                    }`}
+                                    } ${
+                                      isWaitingLive
+                                        ? 'text-amber-500 dark:text-amber-400 animate-pulse text-xs font-normal'
+                                        : ''
+                                    } ${justLocked ? 'animate-lock-flash bg-amber-100/80 dark:bg-amber-900/50' : ''}`}
                                   >
-                                    {isRolling
-                                      ? String((rollingTick * 7919 + idx * 131) % Math.pow(10, row.digits)).padStart(
-                                          row.digits,
-                                          '0'
-                                        )
-                                      : val || '•'.repeat(row.digits)}
+                                    {val || (isWaitingLive ? 'Đang quay...' : '—')}
                                   </span>
                                 );
                               })}
@@ -524,57 +655,62 @@ export const LiveDrawView: React.FC = () => {
             </div>
           )}
 
-          {/* 2. MB 27 GIẢI */}
-          {simMode === 'MB_27_PRIZES' && (
+          {/* 2. BẢNG TRỰC TIẾP XSKT MIỀN BẮC (27 GIẢI + KÝ HIỆU ĐẶC BIỆT) */}
+          {activeTab === 'MB' && (
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
-              {(
-                [
-                  { key: 'db', label: 'Đặc Biệt', slots: 1, digits: 5, cols: 'grid-cols-1', isSpecial: true },
-                  { key: 'g1', label: 'Giải Nhất', slots: 1, digits: 5, cols: 'grid-cols-1' },
-                  { key: 'g2', label: 'Giải Nhì', slots: 2, digits: 5, cols: 'grid-cols-2' },
-                  { key: 'g3', label: 'Giải Ba', slots: 6, digits: 5, cols: 'grid-cols-3' },
-                  { key: 'g4', label: 'Giải Tư', slots: 4, digits: 4, cols: 'grid-cols-4' },
-                  { key: 'g5', label: 'Giải Năm', slots: 6, digits: 4, cols: 'grid-cols-3' },
-                  { key: 'g6', label: 'Giải Sáu', slots: 3, digits: 3, cols: 'grid-cols-3' },
-                  { key: 'g7', label: 'Giải Bảy', slots: 4, digits: 2, cols: 'grid-cols-4' },
-                ] as {
-                  key: keyof XsktPrizes;
-                  label: string;
-                  slots: number;
-                  digits: number;
-                  cols: string;
-                  isSpecial?: boolean;
-                }[]
-              ).map((r) => {
-                const arr = (mbLiveBoard[r.key] as string[]) || [];
-                const slots = Array.from({ length: r.slots }, (_, i) => arr[i] || '');
+              {((mbBundle.draw?.prizes_json as XsktPrizes | undefined)?.symbols?.length || 0) > 0 && (
+                <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-400">
+                    Ký hiệu trúng Đặc Biệt:
+                  </span>
+                  <span className="font-mono font-bold text-red-700 dark:text-red-400 tracking-wide">
+                    {((mbBundle.draw?.prizes_json as XsktPrizes).symbols || []).join(' · ')}
+                  </span>
+                </div>
+              )}
+
+              {MB_TIERS.map((r) => {
+                const prizes = mbBundle.draw?.prizes_json as XsktPrizes | undefined;
+                const arr = (prizes?.[r.key] as string[] | undefined) || [];
+                const slots = Array.from(
+                  { length: Math.max(r.slots, arr.length) },
+                  (_, i) => arr[i] || ''
+                );
                 return (
-                  <div key={r.key} className={`flex items-center ${r.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''}`}>
+                  <div
+                    key={r.key}
+                    className={`flex items-center ${
+                      r.isSpecial ? 'bg-amber-50/50 dark:bg-amber-950/25' : ''
+                    }`}
+                  >
                     <div
                       className={`w-24 sm:w-28 shrink-0 px-3 py-2.5 text-xs font-semibold border-r border-slate-200 dark:border-slate-800 ${
-                        r.isSpecial ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'
+                        r.isSpecial
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {r.label}
                     </div>
                     <div className={`flex-1 grid ${r.cols} gap-2 px-3 py-2.5 text-center`}>
                       {slots.map((val, idx) => {
-                        const isRolling = mbActiveSlot === `${r.key}-${idx}`;
+                        const sigKey = `${mbBundle.draw?.station_code || 'MB'}-${mbBundle.displayDate}-${r.key}-${idx}`;
+                        const justLocked = flashKeys.has(sigKey);
+                        const isWaitingLive = !val && mbBundle.isLiveInProgress;
                         return (
                           <span
                             key={idx}
-                            className={`font-mono tabular-nums ${
+                            className={`font-mono tabular-nums rounded px-1 ${
                               r.isSpecial
                                 ? 'text-xl font-extrabold text-red-700 dark:text-red-400'
                                 : 'text-base font-bold text-slate-900 dark:text-slate-100'
-                            } ${isRolling ? 'text-amber-600 dark:text-amber-300 animate-digit-roll' : ''}`}
+                            } ${
+                              isWaitingLive
+                                ? 'text-amber-500 dark:text-amber-400 animate-pulse text-xs font-normal'
+                                : ''
+                            } ${justLocked ? 'animate-lock-flash bg-amber-100/80 dark:bg-amber-900/50' : ''}`}
                           >
-                            {isRolling
-                              ? String((rollingTick * 6131 + idx * 97) % Math.pow(10, r.digits)).padStart(
-                                  r.digits,
-                                  '0'
-                                )
-                              : val || '•'.repeat(r.digits)}
+                            {val || (isWaitingLive ? 'Đang quay...' : '—')}
                           </span>
                         );
                       })}
@@ -585,90 +721,159 @@ export const LiveDrawView: React.FC = () => {
             </div>
           )}
 
-          {/* 3. VIETLOTT POWER 6/55 */}
-          {simMode === 'POWER_655' && (
-            <div className="p-5 sm:p-8 text-center space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg mx-auto">
-                <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
-                  <p className="text-xs text-red-700 dark:text-red-400 font-semibold">Jackpot 1 ước tính</p>
-                  <p className="text-xl font-extrabold text-red-700 dark:text-red-400 font-mono tabular-nums mt-0.5">
-                    {formatBillionVND(jackpots.power655J1)}
-                  </p>
+          {/* 3. BẢNG TRỰC TIẾP VIETLOTT POWER 6/55 & MEGA 6/45 */}
+          {activeTab === 'VIETLOTT' && (
+            <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Power 6/55 */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 bg-slate-50/40 dark:bg-slate-950/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-red-700 dark:text-red-400">
+                      Vietlott Power 6/55
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Kỳ {vietlottPowerLatest?.draw_period || '—'} · Ngày{' '}
+                      {vietlottPowerLatest ? formatDateVN(vietlottPowerLatest.draw_date) : '—'}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Quay T3 · T5 · T7 (18:00)
+                  </span>
                 </div>
-                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
-                  <p className="text-xs text-amber-800 dark:text-amber-300 font-semibold">Jackpot 2 ước tính</p>
-                  <p className="text-xl font-extrabold text-amber-800 dark:text-amber-300 font-mono tabular-nums mt-0.5">
-                    {formatBillionVND(jackpots.power655J2)}
-                  </p>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
+                    <p className="text-[11px] text-red-700 dark:text-red-400 font-semibold">
+                      Jackpot 1
+                    </p>
+                    <p className="text-base sm:text-lg font-extrabold text-red-700 dark:text-red-400 font-mono tabular-nums mt-0.5">
+                      {formatBillionVND(jackpots.power655J1)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60">
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300 font-semibold">
+                      Jackpot 2
+                    </p>
+                    <p className="text-base sm:text-lg font-extrabold text-amber-800 dark:text-amber-300 font-mono tabular-nums mt-0.5">
+                      {formatBillionVND(jackpots.power655J2)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {((vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
+                    (num, idx) => (
+                      <span
+                        key={idx}
+                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                      >
+                        {num}
+                      </span>
+                    )
+                  )}
+                  {(vietlottPowerLatest?.prizes_json as VietlottPrizes | undefined)?.specialBall && (
+                    <>
+                      <span className="text-slate-300 dark:text-slate-600 font-bold text-xl px-0.5">
+                        |
+                      </span>
+                      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500 text-slate-950 ring-4 ring-amber-200 dark:ring-amber-700/60 font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums">
+                        {(vietlottPowerLatest?.prizes_json as VietlottPrizes).specialBall}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-                {Array.from({ length: 6 }, (_, i) => {
-                  const locked = powerBalls[i];
-                  const rolling = powerRollingIndex === i;
-                  return (
-                    <div
-                      key={i}
-                      className={`w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-lg sm:text-xl tabular-nums transition-transform ${
-                        locked
-                          ? 'bg-brand text-white shadow-md animate-lock-flash'
-                          : rolling
-                          ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border-2 border-amber-500 animate-digit-roll'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {locked || (rolling ? String(((rollingTick * 17 + i * 7) % 55) + 1).padStart(2, '0') : '?')}
-                    </div>
-                  );
-                })}
-                <span className="text-slate-300 dark:text-slate-600 font-bold text-2xl px-1">|</span>
-                <div
-                  className={`w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center font-mono font-extrabold text-lg sm:text-xl tabular-nums ${
-                    powerSpecial
-                      ? 'bg-amber-500 text-slate-950 ring-4 ring-amber-200 dark:ring-amber-700/60 animate-lock-flash'
-                      : powerRollingIndex === 6
-                      ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border-2 border-amber-500 animate-digit-roll'
-                      : 'bg-amber-50 dark:bg-amber-950/30 text-amber-400 border border-amber-200 dark:border-amber-800/60'
-                  }`}
-                >
-                  {powerSpecial ||
-                    (powerRollingIndex === 6
-                      ? String(((rollingTick * 29) % 55) + 1).padStart(2, '0')
-                      : 'ĐB')}
+              {/* Mega 6/45 */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 bg-slate-50/40 dark:bg-slate-950/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-brand">Vietlott Mega 6/45</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      Kỳ {vietlottMegaLatest?.draw_period || '—'} · Ngày{' '}
+                      {vietlottMegaLatest ? formatDateVN(vietlottMegaLatest.draw_date) : '—'}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Quay T4 · T6 · CN (18:00)
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
+                  <p className="text-[11px] text-red-700 dark:text-red-400 font-semibold">
+                    Jackpot ước tính
+                  </p>
+                  <p className="text-base sm:text-lg font-extrabold text-red-700 dark:text-red-400 font-mono tabular-nums mt-0.5">
+                    {formatBillionVND(jackpots.mega645)}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {((vietlottMegaLatest?.prizes_json as VietlottPrizes | undefined)?.numbers || []).map(
+                    (num, idx) => (
+                      <span
+                        key={idx}
+                        className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-brand text-white font-mono font-extrabold text-base sm:text-lg flex items-center justify-center tabular-nums shadow-xs"
+                      >
+                        {num}
+                      </span>
+                    )
+                  )}
                 </div>
               </div>
-
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Bấm nút <strong>"Chạy thử quay Live"</strong> phía trên để xem hiệu ứng lồng cầu mở lần lượt 6 bóng chính và 1 bóng Đặc biệt.
-              </p>
             </div>
           )}
         </div>
 
-        {/* Cột phải: Thống kê Đầu-Đuôi Live + Khung Livestream Video/Audio PiP */}
-        <div className="lg:col-span-4 space-y-4">
-          {simMode !== 'POWER_655' && (
+        {/* Cột phải: Bảng Đầu Lô tô (Cập nhật trực tiếp theo từng giải vừa ra) */}
+        {activeTab !== 'VIETLOTT' && liveHeadTail && activeHeadTailStation && (
+          <div className="lg:col-span-4 space-y-4">
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
-                  Bảng Đầu Lô tô (Cập nhật Live)
-                </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {simMode === 'MN_3_STATIONS' ? todayStations[0]?.name : 'Miền Bắc'}
-                </span>
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Bảng Đầu Lô tô (Cập nhật Live)
+                  </span>
+                  <span className="text-[11px] font-semibold text-brand">
+                    {activeHeadTailStation.name}
+                  </span>
+                </div>
+
+                {(activeTab === 'MN' || activeTab === 'MT') && regionalBundle.stations.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {regionalBundle.stations.map((st, idx) => (
+                      <button
+                        key={st.code}
+                        type="button"
+                        onClick={() => setHeadTailStationIdx(idx)}
+                        className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                          idx === headTailStationIdx
+                            ? 'bg-brand text-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {st.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
+
               <table className="w-full text-xs">
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {Array.from({ length: 10 }, (_, d) => {
                     const vals = liveHeadTail.byHead[String(d)];
                     return (
                       <tr key={d}>
-                        <td className="py-1.5 px-3 w-14 font-mono font-bold text-red-700 dark:text-red-400 bg-slate-50/70 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
+                        <td className="py-1.5 px-3 w-16 font-mono font-bold text-red-700 dark:text-red-400 bg-slate-50/70 dark:bg-slate-800/40 border-r border-slate-100 dark:border-slate-800">
                           Đầu {d}
                         </td>
                         <td className="py-1.5 px-3 font-mono tabular-nums text-slate-800 dark:text-slate-200">
-                          {vals.length > 0 ? vals.join(', ') : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                          {vals.length > 0 ? (
+                            vals.join(', ')
+                          ) : (
+                            <span className="text-slate-300 dark:text-slate-600">—</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -676,42 +881,8 @@ export const LiveDrawView: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          )}
-
-          {/* Khung Livestream Video/Audio nhà đài (Picture-in-Picture thu gọn) */}
-          {showPipStream && (
-            <div
-              className={`bg-slate-900 text-white rounded-xl border border-slate-700 overflow-hidden shadow-lg ${
-                pipExpanded ? 'fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 w-[calc(100vw-2rem)] max-w-[400px]' : ''
-              }`}
-            >
-              <div className="px-3.5 py-2 bg-slate-950 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                  <span className="font-semibold">
-                    Luồng Livestream Trường quay (HLS / YouTube)
-                  </span>
-                </div>
-                <button
-                  onClick={() => setPipExpanded((e) => !e)}
-                  className="p-1 text-slate-400 hover:text-white"
-                  title={pipExpanded ? 'Thu gọn về cột' : 'Ghim nổi Picture-in-Picture'}
-                >
-                  {pipExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <div className="aspect-video bg-gradient-to-br from-slate-800 via-slate-900 to-red-950/60 flex flex-col items-center justify-center p-4 text-center">
-                <Tv className="w-8 h-8 text-amber-400 mb-2" />
-                <p className="text-xs font-bold text-white">
-                  Kênh tiếp sóng trực tiếp Hội đồng Giám sát XSKT &amp; Vietlott
-                </p>
-                <p className="text-[11px] text-slate-300 mt-1 max-w-xs">
-                  Khung nhúng hỗ trợ URL YouTube Live / HLS (.m3u8) của từng nhà đài vào giờ mở thưởng 16:15 · 17:15 · 18:00 · 18:15.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

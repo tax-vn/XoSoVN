@@ -93,8 +93,8 @@ export interface AiCapabilitiesSummary {
 }
 
 const DEFAULT_CF_AI_TEXT_MODELS = [
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/qwen/qwen2.5-72b-instruct',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/meta/llama-3.1-8b-instruct',
 ];
 
@@ -335,8 +335,16 @@ async function tryTier1CloudflareText(
       try {
         rawResp = await withTimeout(env.AI.run(model, inputs), timeoutMs, `WorkersAI(${model})`);
       } catch (firstErr) {
-        // Một số model Workers AI không hỗ trợ json_schema -> thử lại với prompt JSON thuần trước khi đổi model
-        if (req.expectJson && inputs.response_format) {
+        const msg = (firstErr instanceof Error ? firstErr.message : String(firstErr)).toLowerCase();
+        const isHardFailure =
+          msg.includes('quá thời gian chờ') ||
+          msg.includes('timeout') ||
+          msg.includes('quota') ||
+          msg.includes('rate limit') ||
+          msg.includes('429') ||
+          msg.includes('not found');
+        // Chỉ thử lại bỏ response_format nếu lỗi liên quan json_schema (tránh lặp vô ích khi timeout/hết hạn mức)
+        if (req.expectJson && inputs.response_format && !isHardFailure) {
           delete inputs.response_format;
           rawResp = await withTimeout(env.AI.run(model, inputs), timeoutMs, `WorkersAI(${model})`);
         } else {

@@ -9,6 +9,10 @@ keep_vars = true
 # Tự động đóng gói giao diện React/Vite vào ./web-dist trước mỗi lần Cloudflare deploy Worker
 command = "node build-web.mjs"
 
+[ai]
+# Tầng 1 (Ưu tiên số 1 — 0 VNĐ, không cần API Key ngoài): Cloudflare Workers AI
+binding = "AI"
+
 [assets]
 # Phục vụ trọn gói giao diện web XoSoVN (SPA) trực tiếp trên https://xoso.dulieu.top
 directory = "./web-dist"
@@ -19,6 +23,7 @@ run_worker_first = ["/api/*"]
 [vars]
 # Danh sách domain được phép gọi API (phân cách bằng dấu phẩy, không có dấu / ở cuối)
 ALLOWED_ORIGINS = "https://xoso.dulieu.top,https://xosovn-live-worker.ngotran-tuvan.workers.dev,https://tax-vn.github.io,http://localhost:3000,http://localhost:5173"
+AI_TIMEOUT_MS = "18000"
 
 [triggers]
 # Tự động làm mới bộ đệm kết quả trực tiếp mỗi 2 phút trong khung giờ quay thưởng VN:

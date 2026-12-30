@@ -2,8 +2,14 @@ import {
   ALLOWED_DOMAINS,
   ALLOWED_FOCUS,
   runWorkerProAiAnalysis,
+  runWorkerVisionOcr,
   type DeepAnalysisRequestPayload,
 } from './aiHandler';
+import {
+  getAiPipelineCapabilities,
+  resolveAiTimeoutMs,
+  type Env,
+} from './aiPipeline';
 import {
   buildWorkerAutoSyncStatus,
   fetchRealLotteryPayload,
@@ -14,11 +20,7 @@ import {
   type WorkerSyncRunLog,
 } from './lotterySync';
 
-export interface Env {
-  ASSETS?: Fetcher;
-  GEMINI_API_KEY?: string;
-  ALLOWED_ORIGINS?: string;
-}
+export type { Env };
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://xoso.dulieu.top',
@@ -30,6 +32,8 @@ const DEFAULT_ALLOWED_ORIGINS = [
 
 const EDGE_SYNC_CACHE_KEY = 'https://xosovn-edge-cache.internal/api/lottery/sync';
 const MAX_AI_BODY_BYTES = 100_000;
+const MAX_VISION_BODY_BYTES = 6_000_000;
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 // In-isolate state for rate limiting & sync status reporting
 const aiRateBuckets = new Map<string, number[]>();
@@ -39,21 +43,26 @@ let lastRunAt: string | null = null;
 let totalRuns = 0;
 const recentLogs: WorkerSyncRunLog[] = [];
 
-function parseAllowedOrigins(env: Env): Set<string> {
-  const raw = env.ALLOWED_ORIGINS || '';
-  const list = raw
+function parseAllowedOrigins(env: Env): { allowAll: boolean; list: Set<string> } {
+  const combinedRaw = [env.ALLOWED_ORIGIN || '', env.ALLOWED_ORIGINS || ''].join(',');
+  const tokens = combinedRaw
     .split(',')
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
-  return new Set(list.length > 0 ? list : DEFAULT_ALLOWED_ORIGINS);
+  if (tokens.includes('*')) {
+    return { allowAll: true, list: new Set(DEFAULT_ALLOWED_ORIGINS) };
+  }
+  const merged = tokens.length > 0 ? [...DEFAULT_ALLOWED_ORIGINS, ...tokens] : DEFAULT_ALLOWED_ORIGINS;
+  return { allowAll: false, list: new Set(merged) };
 }
 
 function isOriginAllowed(origin: string | null, requestUrl: URL, env: Env): boolean {
   if (!origin) return true; // Same-origin or direct server/curl check
   const clean = origin.trim().replace(/\/+$/, '');
   if (clean === requestUrl.origin) return true; // Always allow same-origin custom domain
-  const allowed = parseAllowedOrigins(env);
-  if (allowed.has(clean)) return true;
+  const { allowAll, list } = parseAllowedOrigins(env);
+  if (allowAll) return true;
+  if (list.has(clean)) return true;
   // Allow AI Studio Cloud Run preview origins safely
   if (/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(clean)) return true;
   return false;
@@ -62,6 +71,7 @@ function isOriginAllowed(origin: string | null, requestUrl: URL, env: Env): bool
 function buildCorsHeaders(request: Request, env: Env): HeadersInit {
   const url = new URL(request.url);
   const origin = request.headers.get('Origin');
+  const { allowAll } = parseAllowedOrigins(env);
   const headers: Record<string, string> = {
     Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -69,7 +79,9 @@ function buildCorsHeaders(request: Request, env: Env): HeadersInit {
     'Access-Control-Max-Age': '86400',
   };
   if (origin && isOriginAllowed(origin, url, env)) {
-    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Origin'] = allowAll ? '*' : origin;
+  } else if (!origin && allowAll) {
+    headers['Access-Control-Allow-Origin'] = '*';
   }
   return headers;
 }
@@ -218,14 +230,23 @@ export default {
       );
     }
 
-    // 1. Health Check
+    // 1. Health Check (báo cáo trạng thái sẵn sàng AI 3 tầng, không lộ khóa bí mật)
     if (request.method === 'GET' && pathname === '/api/health') {
       const liveWin = isVietnamLiveDrawWindow();
+      const aiCaps = getAiPipelineCapabilities(env);
       return jsonResponse(
         {
           ok: true,
           runtime: 'cloudflare-worker',
-          aiConfigured: Boolean(env.GEMINI_API_KEY?.trim()),
+          aiConfigured: aiCaps.aiConfigured,
+          aiTiers: {
+            tier1CloudflareAi: aiCaps.tier1CloudflareAi,
+            tier2Groq: aiCaps.tier2Groq,
+            tier3Gemini: aiCaps.tier3Gemini,
+            groqKeyCount: aiCaps.groqKeyCount,
+            geminiKeyCount: aiCaps.geminiKeyCount,
+          },
+          aiTimeoutMs: resolveAiTimeoutMs(env),
           inLiveWindow: liveWin.inLive,
           cacheTtlSeconds: liveWin.ttlSeconds,
           timestamp: new Date().toISOString(),
@@ -462,20 +483,140 @@ export default {
       };
 
       try {
-        const report = await runWorkerProAiAnalysis(env.GEMINI_API_KEY, sanitizedPayload);
-        return jsonResponse({ ok: true, report }, 200, request, env, { 'Cache-Control': 'no-store' });
+        const { report, attempts } = await runWorkerProAiAnalysis(env, sanitizedPayload);
+        return jsonResponse(
+          {
+            ok: true,
+            report,
+            meta: {
+              tier: report.tier,
+              provider: report.provider,
+              model: report.model,
+              attemptsCount: attempts.length,
+            },
+          },
+          200,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
       } catch (err) {
         const e = err as Error & { statusCode?: number; status?: number };
         const status = e.statusCode || e.status || 502;
         const msg = e.message || 'Không thể hoàn tất phân tích AI lúc này.';
         const friendlyError =
           msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || status === 403
-            ? 'Khóa API Gemini trên Cloudflare Worker chưa hợp lệ hoặc thiếu quyền truy cập.'
+            ? 'Khóa API AI dự phòng trên Cloudflare Worker chưa hợp lệ hoặc thiếu quyền truy cập.'
             : msg.includes('RESOURCE_EXHAUSTED') || status === 429
             ? 'Hệ thống AI đang quá tải hạn mức tạm thời. Vui lòng thử lại sau giây lát.'
             : msg;
         return jsonResponse(
           { ok: false, error: friendlyError },
+          status >= 400 && status < 600 ? status : 502,
+          request,
+          env,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+    }
+
+    // 7. Vision / OCR 3-Tier Fallback Pipeline (Cloudflare Workers AI Vision -> Groq Vision -> Gemini Vision)
+    if (request.method === 'POST' && pathname === '/api/ai/vision-ocr') {
+      const clientIp = getClientIp(request);
+      const nowMs = Date.now();
+      const recent = (aiRateBuckets.get(clientIp) || []).filter((ts) => nowMs - ts < 60_000);
+      if (recent.length >= 12) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'Bạn gửi yêu cầu đọc ảnh AI quá nhanh. Vui lòng chờ 1 phút rồi thử lại.',
+          },
+          429,
+          request,
+          env
+        );
+      }
+      recent.push(nowMs);
+      aiRateBuckets.set(clientIp, recent);
+
+      const contentLength = Number(request.headers.get('Content-Length') || 0);
+      if (contentLength > MAX_VISION_BODY_BYTES) {
+        return jsonResponse(
+          { ok: false, error: 'Ảnh tải lên vượt quá giới hạn 4MB.' },
+          413,
+          request,
+          env
+        );
+      }
+
+      let rawBodyText = '';
+      try {
+        rawBodyText = await request.text();
+        if (rawBodyText.length > MAX_VISION_BODY_BYTES) {
+          return jsonResponse(
+            { ok: false, error: 'Ảnh tải lên vượt quá giới hạn 4MB.' },
+            413,
+            request,
+            env
+          );
+        }
+      } catch {
+        return jsonResponse({ ok: false, error: 'Không thể đọc dữ liệu ảnh gửi lên.' }, 400, request, env);
+      }
+
+      let body: {
+        imageBase64?: string;
+        imageDataUrl?: string;
+        mimeType?: string;
+        prompt?: string;
+        expectJson?: boolean;
+      } | null = null;
+      try {
+        body = JSON.parse(rawBodyText);
+      } catch {
+        return jsonResponse({ ok: false, error: 'Định dạng JSON không hợp lệ.' }, 400, request, env);
+      }
+
+      const rawImg = String(body?.imageBase64 || body?.imageDataUrl || '').trim();
+      if (!rawImg) {
+        return jsonResponse({ ok: false, error: 'Thiếu dữ liệu ảnh (imageBase64).' }, 400, request, env);
+      }
+
+      let mimeType = String(body?.mimeType || 'image/jpeg').toLowerCase().trim();
+      let cleanBase64 = rawImg;
+      const dataUrlMatch = rawImg.match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (dataUrlMatch) {
+        mimeType = dataUrlMatch[1].toLowerCase();
+        cleanBase64 = dataUrlMatch[2];
+      }
+      cleanBase64 = cleanBase64.replace(/\s+/g, '');
+
+      if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+      if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+        return jsonResponse(
+          { ok: false, error: 'Chỉ hỗ trợ định dạng ảnh JPEG, PNG hoặc WEBP.' },
+          400,
+          request,
+          env
+        );
+      }
+      if (!/^[A-Za-z0-9+/]+=*$/.test(cleanBase64) || cleanBase64.length < 32) {
+        return jsonResponse({ ok: false, error: 'Chuỗi ảnh Base64 không hợp lệ.' }, 400, request, env);
+      }
+
+      try {
+        const result = await runWorkerVisionOcr(env, {
+          imageBase64: cleanBase64,
+          mimeType: mimeType as 'image/jpeg' | 'image/png' | 'image/webp',
+          prompt: body?.prompt ? String(body.prompt).trim().slice(0, 500) : undefined,
+          expectJson: body?.expectJson !== false,
+        });
+        return jsonResponse({ ok: true, result }, 200, request, env, { 'Cache-Control': 'no-store' });
+      } catch (err) {
+        const e = err as Error & { statusCode?: number; status?: number };
+        const status = e.statusCode || e.status || 502;
+        return jsonResponse(
+          { ok: false, error: e.message || 'Không thể nhận diện hình ảnh lúc này.' },
           status >= 400 && status < 600 ? status : 502,
           request,
           env,

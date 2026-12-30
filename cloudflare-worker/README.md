@@ -1,41 +1,34 @@
-# XoSoVN Live Worker (Cloudflare Workers Miễn Phí)
+# XoSoVN Live Worker (Cloudflare Workers — Kiến trúc AI 3 Tầng Miễn Phí)
 
-Cloudflare Worker giúp website **XoSoVN Live & Smart** chạy trên GitHub Pages có đầy đủ 2 tính năng thời gian thực (miễn phí 100.000 lượt truy cập/ngày):
+Cloudflare Worker phục vụ trọn gói website **XoSoVN Live & Smart** trên `https://xoso.dulieu.top` với 2 năng lực cốt lõi:
 
-1. **Cập nhật kết quả xổ số trực tiếp từng phút** ngay trong giờ quay thưởng (`16:15` Miền Nam, `17:15` Miền Trung, `18:00` Vietlott, `18:15` Miền Bắc) từ Minh Ngọc, XSKT RSS và Vietlott Open Data (bộ đệm Edge Cache 30 giây trong giờ quay + Cron Trigger tự động mỗi 2 phút từ `16:00–18:59` giờ VN).
-2. **AI Phân tích Thống kê Chuyên sâu (Pro AI)** an toàn phía máy chủ với khóa bí mật `GEMINI_API_KEY` lưu trong Cloudflare Secrets (không lộ khóa ra trình duyệt).
+1. **Cập nhật kết quả xổ số trực tiếp từng phút** (`16:15` Miền Nam, `17:15` Miền Trung, `18:00` Vietlott, `18:15` Miền Bắc) + Edge Cache 30 giây trong giờ quay + Cron Trigger mỗi 2 phút (`16:00–18:59` giờ VN).
+2. **Kiến trúc AI 3 tầng tự động chuyển mạch (Text/JSON & Vision/OCR)** chạy hoàn toàn phía máy chủ:
+   - **Tầng 1 (Ưu tiên số 1 — 0 VNĐ, không cần API Key ngoài):** Cloudflare Workers AI (`env.AI.run`) qua `[ai] binding = "AI"` trong `wrangler.toml`.
+   - **Tầng 2 (Dự phòng 1 — 0 VNĐ, tốc độ siêu nhanh):** Groq API (`GROQ_API_KEY` hoặc nhiều key xoay vòng trong `GROQ_API_KEYS`).
+   - **Tầng 3 (Dự phòng cuối — tương thích ngược):** Google Gemini API (`GEMINI_API_KEY` hoặc nhiều key xoay vòng trong `GEMINI_API_KEYS`).
 
 ---
 
-## Cách triển khai nhanh trong 3 bước
+## Endpoints AI
 
-### Bước 1: Triển khai Worker lên Cloudflare (miễn phí)
+- `GET /api/health` — kiểm tra trạng thái sẵn sàng của cả 3 tầng AI (`aiTiers`).
+- `POST /api/ai/deep-analysis` — phân tích thống kê chuyên sâu (Text/JSON) tự động chuyển mạch Tầng 1 → Tầng 2 → Tầng 3.
+- `POST /api/ai/vision-ocr` — nhận diện chữ số vé số / hình ảnh (Vision/OCR) tự động chuyển mạch Tầng 1 → Tầng 2 → Tầng 3.
 
-```bash
-cd cloudflare-worker
-npm install
-npx wrangler login
-npx wrangler secret put GEMINI_API_KEY
-npm run deploy
-```
+---
 
-> Khi chạy `npx wrangler secret put GEMINI_API_KEY`, dán khóa Gemini API của bạn vào rồi nhấn Enter.
-> Sau khi chạy `npm run deploy`, Cloudflare sẽ trả về đường dẫn dạng:
-> `https://xosovn-live-worker.<tai-khoan-cua-ban>.workers.dev`
+## Cách cấu hình tùy chọn (Chỉ cần tối thiểu 1 tầng là chạy!)
 
-### Bước 2: Gắn đường dẫn Worker vào GitHub Pages
+Tầng 1 (`Cloudflare Workers AI`) tự động bật sẵn ngay khi deploy nhờ `[ai] binding = "AI"` trong `wrangler.toml` (không cần cấu hình thêm khóa ngoài).
 
-1. Mở kho lưu trữ GitHub **XoSoVN** → **Settings** → **Secrets and variables** → **Actions**.
-2. Chọn thẻ **Variables** → bấm **New repository variable**.
-3. Tạo biến:
-   - **Name**: `VITE_API_BASE_URL`
-   - **Value**: `https://xosovn-live-worker.<tai-khoan-cua-ban>.workers.dev` (không có dấu `/` ở cuối)
-4. Chạy lại workflow **Deploy XoSoVN to GitHub Pages** (hoặc đẩy một commit mới).
+Nếu muốn bật thêm tầng dự phòng trên **Cloudflare Dashboard → `xosovn-live-worker` → Settings → Variables and Secrets** (chọn **Type: Secret**):
 
-### Bước 3 (Tùy chọn): Tự động deploy Worker mỗi khi đẩy code lên GitHub
+- **Tầng 2 (Groq — miễn phí tại `console.groq.com`):**
+  - `GROQ_API_KEY` (1 khóa) hoặc `GROQ_API_KEYS` (nhiều khóa cách nhau bằng dấu phẩy để tự xoay vòng khi hết hạn mức).
+- **Tầng 3 (Google Gemini):**
+  - `GEMINI_API_KEY` (1 khóa) hoặc `GEMINI_API_KEYS` (nhiều khóa cách nhau bằng dấu phẩy).
+- **Tùy chọn nâng cao (Text Variable):**
+  - `CF_AI_TEXT_MODELS`, `CF_AI_VISION_MODELS`, `GROQ_TEXT_MODELS`, `GROQ_VISION_MODELS`, `GEMINI_MODELS`, `ALLOWED_ORIGIN`, `AI_TIMEOUT_MS` (mặc định `18000`).
 
-Trong GitHub **Settings → Secrets and variables → Actions → Secrets**, thêm 2 bí mật:
-- `CLOUDFLARE_API_TOKEN` (tạo tại Cloudflare Dashboard → My Profile → API Tokens → mẫu *Edit Cloudflare Workers*)
-- `CLOUDFLARE_ACCOUNT_ID` (lấy ở cột bên phải trang chủ Cloudflare Workers)
-
-Workflow `.github/workflows/deploy-worker.yml` sẽ tự động cập nhật Worker mỗi khi thư mục `cloudflare-worker/` có thay đổi.
+> `keep_vars = true` đã được bật sẵn trong `wrangler.toml` nên các biến/khóa cấu hình trên Cloudflare Dashboard luôn được giữ nguyên sau mỗi lần cập nhật.

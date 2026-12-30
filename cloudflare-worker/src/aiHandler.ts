@@ -1,4 +1,11 @@
-import { GoogleGenAI } from '@google/genai';
+import {
+  runThreeTierTextAi,
+  runThreeTierVisionAi,
+  type AiAttemptLog,
+  type AiProviderName,
+  type AiTierNumber,
+  type Env,
+} from './aiPipeline';
 
 export interface DeepAnalysisRequestPayload {
   domain: string;
@@ -27,6 +34,8 @@ export interface DeepAnalysisRequestPayload {
 export interface DeepAnalysisReport {
   generatedAt: string;
   model: string;
+  provider?: AiProviderName;
+  tier?: AiTierNumber;
   executiveSummary: string;
   statisticalHighlights: {
     title: string;
@@ -42,6 +51,23 @@ export interface DeepAnalysisReport {
   }[];
   riskAndProbabilityNote: string;
   customAnswer: string;
+}
+
+export interface VisionOcrRequestPayload {
+  imageBase64: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  prompt?: string;
+  expectJson?: boolean;
+}
+
+export interface VisionOcrReport {
+  generatedAt: string;
+  provider: AiProviderName;
+  tier: AiTierNumber;
+  model: string;
+  rawText: string;
+  extracted?: Record<string, unknown> | null;
+  attempts: AiAttemptLog[];
 }
 
 export const ALLOWED_DOMAINS = new Set([
@@ -60,7 +86,7 @@ export const ALLOWED_FOCUS = new Set([
   'BACKTEST_REVIEW',
 ]);
 
-const DEEP_ANALYSIS_SCHEMA = {
+const DEEP_ANALYSIS_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
     executiveSummary: {
@@ -99,7 +125,7 @@ const DEEP_ANALYSIS_SCHEMA = {
           numbers: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Bộ số tham khảo (2 số cho XSKT, hoặc 6 cặp số cho Mega/Power/Keno).',
+            description: 'Bộ số tham khảo (3 số 2 chữ số cho XSKT, hoặc 6 cặp số cho Mega/Power/Keno).',
           },
           rationale: { type: 'string', description: 'Giải thích ngắn dựa trên số liệu thực tế vừa phân tích.' },
         },
@@ -126,6 +152,38 @@ const DEEP_ANALYSIS_SCHEMA = {
   ],
 };
 
+const VISION_OCR_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    documentType: {
+      type: 'string',
+      description: 'Loại tài liệu nhận diện được (VD: XSKT_MN, XSKT_MT, XSKT_MB, VIETLOTT, OTHER).',
+    },
+    stationName: {
+      type: 'string',
+      description: 'Tên nhà đài / tỉnh phát hành hoặc sản phẩm Vietlott (nếu có).',
+    },
+    drawDate: {
+      type: 'string',
+      description: 'Ngày mở thưởng theo định dạng YYYY-MM-DD (nếu đọc được).',
+    },
+    ticketNumbers: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Danh sách các dãy số vé số / bộ số đọc được từ hình ảnh.',
+    },
+    rawExtractedText: {
+      type: 'string',
+      description: 'Toàn bộ văn bản quan trọng đọc được từ hình ảnh.',
+    },
+    confidenceNote: {
+      type: 'string',
+      description: 'Nhận xét độ rõ nét của ảnh và các ký tự cần kiểm tra lại.',
+    },
+  },
+  required: ['documentType', 'ticketNumbers', 'rawExtractedText'],
+};
+
 const FOCUS_LABELS: Record<DeepAnalysisRequestPayload['focusMode'], string> = {
   COMPREHENSIVE: 'Phân tích toàn diện đa chỉ báo (Tần suất, Chu kỳ Gan, Phân phối, Tương quan)',
   ANOMALY_GAN: 'Truy vết bất thường chu kỳ Gan & điểm hồi quy thống kê',
@@ -133,25 +191,43 @@ const FOCUS_LABELS: Record<DeepAnalysisRequestPayload['focusMode'], string> = {
   BACKTEST_REVIEW: 'Đánh giá khách quan hiệu suất mô hình Backtest 30 kỳ & độ nhiễu ngẫu nhiên',
 };
 
+function normalizeSignificance(val: unknown): 'HIGH' | 'MEDIUM' | 'LOW' {
+  const upper = String(val || '').toUpperCase().trim();
+  if (upper === 'HIGH' || upper === 'MEDIUM' || upper === 'LOW') return upper;
+  return 'MEDIUM';
+}
+
+function normalizeHighlights(raw: unknown): DeepAnalysisReport['statisticalHighlights'] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 6)
+    .map((item) => ({
+      title: String(item.title || 'Chỉ số thống kê'),
+      metric: String(item.metric || '—'),
+      observation: String(item.observation || ''),
+      significance: normalizeSignificance(item.significance),
+    }));
+}
+
+function normalizeCombinations(raw: unknown): DeepAnalysisReport['referenceCombinations'] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 4)
+    .map((item) => ({
+      strategyTag: String(item.strategyTag || 'Tổ hợp thống kê'),
+      numbers: Array.isArray(item.numbers)
+        ? item.numbers.map((n) => String(n).trim()).filter(Boolean).slice(0, 8)
+        : [],
+      rationale: String(item.rationale || ''),
+    }));
+}
+
 export async function runWorkerProAiAnalysis(
-  apiKey: string | undefined,
+  env: Env,
   payload: DeepAnalysisRequestPayload
-): Promise<DeepAnalysisReport> {
-  const cleanKey = apiKey?.trim();
-  if (!cleanKey || cleanKey === 'MY_GEMINI_API_KEY') {
-    const err = new Error(
-      'Chưa cấu hình khóa bí mật GEMINI_API_KEY trên Cloudflare Worker. Vào Cloudflare Dashboard -> Settings -> Variables and Secrets -> Add -> chọn Type: Secret, tên GEMINI_API_KEY.'
-    ) as Error & { statusCode?: number };
-    err.statusCode = 503;
-    throw err;
-  }
-
-  const ai = new GoogleGenAI({
-    apiKey: cleanKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-  const model = 'gemini-helium';
-
+): Promise<{ report: DeepAnalysisReport; attempts: AiAttemptLog[] }> {
   const systemInstruction = `Bạn là Chuyên gia Khoa học Dữ liệu & Thống kê Xác suất của nền tảng XoSoVN Live & Smart (100% tiếng Việt).
 Nhiệm vụ của bạn là phân tích định lượng chuyên sâu bảng thống kê kết quả xổ số lịch sử thực tế do hệ thống cung cấp.
 Nguyên tắc bắt buộc:
@@ -162,7 +238,8 @@ Nguyên tắc bắt buộc:
    - Nếu là MEGA_645: mỗi bộ đúng 6 số khác nhau từ 01 đến 45.
    - Nếu là POWER_655: mỗi bộ đúng 6 số khác nhau từ 01 đến 55.
    - Nếu là KENO: mỗi bộ đúng 6 số khác nhau từ 01 đến 80.
-4. Nhấn mạnh tính độc lập xác suất giữa các kỳ mở thưởng, mang tính tham khảo thống kê khoa học.`;
+4. Nhấn mạnh tính độc lập xác suất giữa các kỳ mở thưởng, mang tính tham khảo thống kê khoa học.
+5. Trả về đúng JSON có các khóa: executiveSummary (string), statisticalHighlights (array of {title, metric, observation, significance: HIGH|MEDIUM|LOW}), anomalyAlerts (string[]), referenceCombinations (array of {strategyTag, numbers: string[], rationale}), riskAndProbabilityNote (string), customAnswer (string).`;
 
   const promptText = `Hãy thực hiện báo cáo phân tích thống kê chuyên sâu cho bộ dữ liệu thật sau:
 - Loại hình: ${payload.domainLabel} (${payload.domain})
@@ -175,45 +252,82 @@ ${payload.customQuestion ? `- Câu hỏi chuyên sâu từ thành viên Pro: ${p
 Dữ liệu thống kê thực tế (JSON):
 ${JSON.stringify(payload.statsSnapshot, null, 2)}`;
 
-  const interaction = await ai.interactions.create({
-    model,
-    input: promptText,
-    system_instruction: systemInstruction,
-    generation_config: {
-      thinking_level: 'medium',
-    },
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: DEEP_ANALYSIS_SCHEMA,
-    },
-    store: false,
+  const pipelineRes = await runThreeTierTextAi(env, {
+    systemInstruction,
+    prompt: promptText,
+    expectJson: true,
+    jsonSchema: DEEP_ANALYSIS_SCHEMA,
+    temperature: 0.3,
+    maxTokens: 2048,
   });
 
-  const rawText = interaction.output_text?.trim();
-  if (!rawText) {
-    throw new Error('Mô hình AI không trả về nội dung phân tích. Vui lòng thử lại.');
-  }
+  const parsed = (
+    pipelineRes.parsedJson && typeof pipelineRes.parsedJson === 'object'
+      ? pipelineRes.parsedJson
+      : {}
+  ) as Record<string, unknown>;
 
-  let parsed: Omit<DeepAnalysisReport, 'generatedAt' | 'model'>;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    throw new Error('Dữ liệu phản hồi từ AI không đúng định dạng JSON. Vui lòng thử lại.');
-  }
+  const report: DeepAnalysisReport = {
+    generatedAt: new Date().toISOString(),
+    model: pipelineRes.model,
+    provider: pipelineRes.provider,
+    tier: pipelineRes.tier,
+    executiveSummary: String(
+      parsed.executiveSummary ||
+        'Đã hoàn tất tổng hợp thống kê đa chỉ báo trên tập dữ liệu lịch sử thực tế.'
+    ),
+    statisticalHighlights: normalizeHighlights(parsed.statisticalHighlights),
+    anomalyAlerts: Array.isArray(parsed.anomalyAlerts)
+      ? parsed.anomalyAlerts.map((a) => String(a)).filter(Boolean).slice(0, 6)
+      : [],
+    referenceCombinations: normalizeCombinations(parsed.referenceCombinations),
+    riskAndProbabilityNote: String(
+      parsed.riskAndProbabilityNote ||
+        'Mỗi kỳ mở thưởng là một biến cố xác suất độc lập; kết quả phân tích chỉ phục vụ tham khảo thống kê.'
+    ),
+    customAnswer: String(parsed.customAnswer || ''),
+  };
+
+  return { report, attempts: pipelineRes.attempts };
+}
+
+export async function runWorkerVisionOcr(
+  env: Env,
+  payload: VisionOcrRequestPayload
+): Promise<VisionOcrReport> {
+  const expectJson = payload.expectJson !== false;
+  const systemInstruction = `Bạn là hệ thống OCR & Thị giác máy tính chuyên đọc chính xác chữ số trên tờ vé số Việt Nam (XSKT 3 miền, Vietlott) và bảng kết quả xổ số.
+Nguyên tắc:
+1. Chỉ trích xuất đúng các chữ số, tên đài, ngày mở thưởng nhìn thấy rõ trên ảnh — tuyệt đối không suy đoán hay bịa thêm số.
+2. Nếu là JSON, trả về đúng các khóa: documentType, stationName, drawDate, ticketNumbers (mảng chuỗi các dãy số), rawExtractedText, confidenceNote.`;
+
+  const prompt =
+    payload.prompt?.trim() ||
+    'Hãy đọc và trích xuất chính xác toàn bộ dãy số vé số, tên nhà đài và ngày mở thưởng (nếu có) trong hình ảnh này.';
+
+  const pipelineRes = await runThreeTierVisionAi(env, {
+    systemInstruction,
+    prompt,
+    imageBase64: payload.imageBase64,
+    mimeType: payload.mimeType,
+    expectJson,
+    jsonSchema: expectJson ? VISION_OCR_SCHEMA : undefined,
+    temperature: 0.15,
+    maxTokens: 1024,
+  });
+
+  const extracted =
+    pipelineRes.parsedJson && typeof pipelineRes.parsedJson === 'object'
+      ? (pipelineRes.parsedJson as Record<string, unknown>)
+      : null;
 
   return {
     generatedAt: new Date().toISOString(),
-    model,
-    executiveSummary: String(parsed.executiveSummary || ''),
-    statisticalHighlights: Array.isArray(parsed.statisticalHighlights)
-      ? parsed.statisticalHighlights.slice(0, 6)
-      : [],
-    anomalyAlerts: Array.isArray(parsed.anomalyAlerts) ? parsed.anomalyAlerts.slice(0, 6) : [],
-    referenceCombinations: Array.isArray(parsed.referenceCombinations)
-      ? parsed.referenceCombinations.slice(0, 4)
-      : [],
-    riskAndProbabilityNote: String(parsed.riskAndProbabilityNote || ''),
-    customAnswer: String(parsed.customAnswer || ''),
+    provider: pipelineRes.provider,
+    tier: pipelineRes.tier,
+    model: pipelineRes.model,
+    rawText: pipelineRes.text,
+    extracted,
+    attempts: pipelineRes.attempts,
   };
 }
